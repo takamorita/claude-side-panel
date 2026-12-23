@@ -1,0 +1,2589 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<!--
+  HTML written by Claude goes into a sandboxed iframe (srcdoc). srcdoc inherits this CSP, so
+  scripts inside run but cannot reach the outside. pageScript() and wrap() block the paths the CSP does not stop.
+  This document itself renders received strings only through textContent.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; padding: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; color: var(--vscode-foreground); font: var(--vscode-font-size, 13px)/1.5 var(--vscode-font-family, sans-serif); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  [hidden] { display: none !important; }
+
+  /* Which chat is shown */
+  #chat { display: flex; flex: none; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, transparent); }
+  #chat { overflow-x: auto; }
+  #chat button.front { font-weight: 600; }
+  #chat button.dragging { opacity: .5; }
+  #chat button { display: flex; align-items: center; }
+  #chat button > span { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #chat button { flex: none; padding: 1px 8px; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, var(--vscode-descriptionForeground))); border-radius: 3px; color: var(--vscode-descriptionForeground); }
+  #chat button[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  #chat button:disabled { opacity: .5; cursor: default; }
+  #chat button.marked::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; vertical-align: 1px; background: var(--vscode-charts-orange, #d18616); }
+  #chatNote { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--vscode-descriptionForeground); }
+
+  /* The bar: Progress, then the list box of pages, the count of unread pages, and the settings */
+  #tabs { display: flex; flex: none; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--vscode-panel-border, transparent); }
+  #pick { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; margin: 3px 0; padding: 2px 8px; border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border, var(--vscode-descriptionForeground))); border-radius: 3px; background: var(--vscode-dropdown-background, transparent); color: var(--vscode-descriptionForeground); }
+  #pick.active { color: var(--vscode-foreground); border-color: var(--vscode-focusBorder); }
+  #pick .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #pick .count { flex: none; font-size: 11px; opacity: .8; }
+  #pick::after { content: "▾"; flex: none; }
+  #news { flex: none; padding: 1px 8px; border-radius: 10px; white-space: nowrap; font-size: 12px; font-weight: 600; background: var(--vscode-charts-orange, #d18616); color: #000; }
+  /* The open list, over the content */
+  #listAnchor { position: relative; z-index: 5; flex: none; }
+  #list { position: absolute; top: 0; left: 8px; right: 8px; max-width: 520px; max-height: 70vh; overflow: auto; padding: 4px 0; border-radius: 4px; background: var(--vscode-dropdown-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-focusBorder); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+  #list .tab { border-bottom: 0; padding-right: 4px; }
+  #list .tab:hover { background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground)); }
+  #list .tab.active { background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-toolbar-hoverBackground)); }
+  #list .tab > button:first-child { flex: 1; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  #list .past-tab { border-top: 1px solid var(--vscode-panel-border, var(--vscode-descriptionForeground)); }
+  /* Kept in place (not hidden) while a row of it is dragged: a drag whose source disappears is cancelled */
+  .tab-drag #list { opacity: 0; pointer-events: none; }
+  .tab { display: flex; align-items: center; white-space: nowrap; border-bottom: 1px solid transparent; color: var(--vscode-descriptionForeground); }
+  .tab.active { color: var(--vscode-foreground); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
+  .tab > button:first-child { padding: 5px 8px; }
+  .unseen > button:first-child { color: var(--vscode-foreground); }
+  .unseen > button:first-child::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; background: var(--vscode-charts-orange, #d18616); }
+  .icon { display: flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: 4px; color: var(--vscode-icon-foreground, inherit); }
+  .icon:hover { background: var(--vscode-toolbar-hoverBackground); }
+  .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab[draggable=true] > button:first-child { cursor: grab; }
+  .tab.dragging { opacity: .5; }
+  /* A tab shown in the second area stays in the bar, marked with the side it is on; a click puts it back */
+  .tab.docked { color: var(--vscode-foreground); border-bottom: 1px dashed var(--vscode-focusBorder); }
+  .tab.docked > button:first-child::after { margin-left: 5px; opacity: .8; }
+  .tab.docked.left > button:first-child::after { content: "◧"; }
+  .tab.docked.right > button:first-child::after { content: "◨"; }
+  .tab.docked.top > button:first-child::after { content: "⬒"; }
+  .tab.docked.bottom > button:first-child::after { content: "⬓"; }
+  #tabs.drop-back { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+  /* The settings, at the right end of the bar. Its tooltip names the extension, so it can be called by name */
+  .brand { flex: none; margin-left: auto; padding: 0 4px; font-size: 15px; color: var(--vscode-descriptionForeground); opacity: .8; }
+  .brand:hover { opacity: 1; color: var(--vscode-foreground); }
+  .close { padding: 0 6px; opacity: .6; border-radius: 3px; }
+  .close:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground); }
+
+  /* The tab contents. The main area, and when a tab is docked to a side, a second area; contents are placed by layout() */
+  #content { flex: 1; min-height: 0; position: relative; }
+  #progress, #history { position: absolute; box-sizing: border-box; overflow: auto; padding: 4px 16px 16px; }
+  /* The History tab: one section per chat, one row (or a foldable one) per thing shown */
+  #history h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--vscode-descriptionForeground); }
+  .past { border-bottom: 1px solid var(--vscode-panel-border, transparent); padding: 3px 0; }
+  .past-row { display: flex; align-items: baseline; gap: 8px; }
+  .past summary { cursor: pointer; }
+  .past summary::-webkit-details-marker { display: none; }
+  .past summary::marker { content: ''; }
+  .past-kind { flex: none; width: 1.3em; text-align: center; color: var(--vscode-descriptionForeground); }
+  .past-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .past-side { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--vscode-descriptionForeground); }
+  .past-live { flex: none; font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--vscode-focusBorder); }
+  .past-open { flex: none; padding: 0 8px; font-size: 12px; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, var(--vscode-descriptionForeground))); border-radius: 3px; }
+  .past-open:hover { background: var(--vscode-toolbar-hoverBackground); }
+  .past-del.sure { color: var(--vscode-errorForeground, #f48771); border-color: currentColor; }
+  .past-file { display: block; margin: 8px 0 0 auto; font-size: 12px; color: var(--vscode-textLink-foreground); }
+  #history .past-filter { display: flex; gap: 4px; margin-top: 4px; }
+  .past-filter button { padding: 0 10px; font-size: 12px; border: 1px solid var(--vscode-panel-border, var(--vscode-descriptionForeground)); border-radius: 3px; }
+  .past-filter button[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
+  .past-none { color: var(--vscode-descriptionForeground); }
+  /* The settings screen lies over the whole pane, so updates underneath leave it as it is */
+  #settings { position: fixed; inset: 0; z-index: 10; overflow: auto; box-sizing: border-box; padding: 8px 16px 24px; background: var(--vscode-editor-background); }
+  #settings[hidden] { display: none; }
+  #settings h2 { font-size: 14px; margin: 4px 0; display: flex; justify-content: space-between; align-items: center; }
+  #settings h3 { font-size: 12px; margin: 16px 0 6px; }
+  #settings label { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; }
+  #settings textarea { width: 100%; box-sizing: border-box; min-height: 14em; resize: vertical; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; padding: 6px; background: var(--vscode-input-background, transparent); color: var(--vscode-input-foreground, inherit); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, var(--vscode-descriptionForeground))); }
+  #settings .hint { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 4px 0; }
+  #settings .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .past-body { margin: 4px 0 4px 2em; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+  #sideHead { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-bottom: 1px solid var(--vscode-panel-border, transparent); background: var(--vscode-sideBarSectionHeader-background, transparent); cursor: grab; }
+  #sideBack { flex: none; padding: 0 8px; font-size: 12px; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border, var(--vscode-descriptionForeground))); border-radius: 3px; }
+  #sideBack:hover { background: var(--vscode-toolbar-hoverBackground); }
+  #sideTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  #divider { position: absolute; background: var(--vscode-panel-border, var(--vscode-descriptionForeground)); cursor: col-resize; touch-action: none; }
+  #divider.rows { cursor: row-resize; }
+  #divider:hover { background: var(--vscode-focusBorder); }
+  /* While something is dragged out of the pane: the label that follows the pointer (drawn off screen, used as the drag image) and a hint in the pane */
+  #dragLabel { position: fixed; top: -200px; left: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; padding: 4px 10px; border-radius: 4px; white-space: nowrap; font-weight: 600; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  #dragHint { position: absolute; z-index: 3; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 12px; border-radius: 6px; pointer-events: none; text-align: center;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-focusBorder); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+  #dragHint:empty { padding: 0; border: 0; box-shadow: none; }
+  #zone:not([hidden]) ~ #dragHint { visibility: hidden; } /* The dock overlay says where the drop goes */
+  #dragHint.out { background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-weight: 600; }
+  #zone { position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center; pointer-events: none; border: 2px solid var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent); font-weight: 600; }
+  /* Pages would take the drag events while a tab is dragged over them */
+  .tab-drag iframe { pointer-events: none !important; }
+  #empty { color: var(--vscode-descriptionForeground); padding-top: 10px; }
+  #connect { padding-top: 10px; }
+  #connect p { margin: 0 0 8px; max-width: 640px; }
+  .task { max-width: 720px; padding: 10px 0; }
+  .task + .task { border-top: 1px solid var(--vscode-panel-border, transparent); }
+  .head { display: flex; align-items: baseline; gap: 12px; }
+  .title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { height: 4px; margin: 6px 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--vscode-foreground) 15%, transparent); }
+  .fill { height: 100%; border-radius: 2px; background: var(--vscode-progressBar-background, #0e70c0); transition: width .3s; }
+  .done .fill { background: var(--vscode-testing-iconPassed, #388a34); }
+  .failed .fill { background: var(--vscode-testing-iconFailed, #f14c4c); }
+  .stopped .fill { background: var(--vscode-descriptionForeground); }
+  .note { color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+  /* What Claude is doing now */
+  .act { padding: 8px 0; border-bottom: 1px solid var(--vscode-panel-border, transparent); }
+  .act .state { font-weight: 600; }
+  .act .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--vscode-descriptionForeground); }
+  .act.thinking .dot, .act.tool .dot, .act.compacting .dot { background: var(--vscode-progressBar-background); animation: blink 1.2s ease-in-out infinite; }
+  .act.permission .dot { background: var(--vscode-editorWarning-foreground, #cca700); }
+  .act.permission .state { color: var(--vscode-editorWarning-foreground, inherit); }
+  .act.idle .dot { background: var(--vscode-testing-iconPassed, #73c991); }
+  .act.failed .dot { background: var(--vscode-testing-iconFailed, #f14c4c); }
+  .act .where { margin-left: auto; font-size: 12px; }
+  /* Subagent rows: wrap so a narrow pane still shows everything */
+  .subs { margin: 4px 0 0; padding: 0; list-style: none; }
+  .sub { padding: 3px 0 3px 14px; border-left: 2px solid var(--vscode-progressBar-background); margin: 4px 0; }
+  .sub.ended { border-left-color: var(--vscode-testing-iconPassed, #73c991); opacity: .8; }
+  .sub .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+  .sub .type { font-weight: 600; overflow-wrap: anywhere; }
+  .sub .dur { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sub .desc, .sub .now { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .act-start { padding: 8px 0; color: var(--vscode-descriptionForeground); }
+  .act-start button { margin-left: 8px; }
+  @keyframes blink { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .act .dot { animation: none !important; } }
+  ol { list-style: none; margin: 6px 0 0; padding: 0; }
+  li { display: flex; gap: 8px; color: var(--vscode-descriptionForeground); }
+  li.now { color: var(--vscode-foreground); }
+  li .mark { width: 1em; flex: none; text-align: center; }
+  li.ok .mark { color: var(--vscode-testing-iconPassed, #388a34); }
+  .failed li.now .mark { color: var(--vscode-testing-iconFailed, #f14c4c); }
+  .running li.now .mark { color: var(--vscode-progressBar-background, #0e70c0); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .fill { transition: none; } li .mark { animation: none !important; } }
+
+  .time { font-variant-numeric: tabular-nums; }
+
+  .primary { padding: 4px 12px; border-radius: 2px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  .primary:hover { background: var(--vscode-button-hoverBackground); }
+  .primary:disabled { opacity: .5; cursor: default; }
+  input[type=text] { flex: 1; min-width: 0; padding: 4px 8px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); border-radius: 2px; }
+  input[type=text]:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+
+  /* Placed first in the group of the session it talks to, with a colored border showing that it takes input */
+  .say { max-width: 720px; margin-bottom: 4px; }
+  /* One compact line. The heading stays for screen readers and as the tooltip */
+  .say .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .say .row { margin-top: 0; }
+  .say .primary { padding: 1px 10px; }
+  .say input[type=text] { border-color: var(--vscode-focusBorder); }
+  .say ul { list-style: none; margin: 6px 0 0; padding: 0; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+
+  .question { max-width: 720px; padding: 10px 0; }
+  .question + .question { border-top: 1px solid var(--vscode-panel-border, transparent); }
+  .ask { font-weight: 600; white-space: pre-wrap; }
+  .proposal { margin-top: 8px; padding: 6px 12px; border-left: 3px solid var(--vscode-focusBorder); }
+  .proposal pre { margin: 2px 0 0; max-height: 8em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); }
+  .options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .option { display: flex; gap: 8px; align-items: baseline; padding: 6px 12px; text-align: left; border: 1px solid var(--vscode-button-border, var(--vscode-focusBorder)); border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  .option:hover { background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground)); }
+  .option:disabled { opacity: .5; cursor: default; }
+  .option .note { display: block; }
+  #asks .row { padding-bottom: 8px; }
+  #asks { flex: none; max-height: 50%; overflow: auto; padding: 0 16px 8px; border-top: 1px solid var(--vscode-focusBorder); }
+
+
+  /* One group per Claude session in the Progress tab */
+  #groups { max-width: 760px; }
+  .grp { position: relative; margin-top: 8px; padding-bottom: 2px; }
+  /* The line under each chat tells its state at a glance: idle, working, waiting for the user, or ended */
+  .grp::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--vscode-testing-iconPassed, #73c991); opacity: .7; }
+  .grp.working::after { opacity: 1; background: linear-gradient(90deg, #ff5f6d, #ffb347, #ffe66d, #6be585, #4fc3f7, #7c83fd, #e573ff, #ff5f6d) 0 0 / 200% 100%; box-shadow: 0 0 6px color-mix(in srgb, #7c83fd 60%, transparent); animation: flow 3s linear infinite; }
+  .grp.waiting::after { opacity: 1; background: var(--vscode-editorWarning-foreground, #cca700); box-shadow: none; animation: none; }
+  .grp.ended::after { height: 0; opacity: .6; background: none; border-top: 1px dashed var(--vscode-descriptionForeground); }
+  .grp.ended .ghead { opacity: .75; }
+  @keyframes flow { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .grp.working::after { animation: none; } }
+  .grow { display: flex; align-items: center; gap: 4px; }
+  .ghead { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; text-align: left; }
+  .ghead .chev::before { content: "▸"; display: inline-block; width: 1em; }
+  .grp.open .ghead .chev::before { content: "▾"; }
+  .gname { font-weight: 600; }
+  .gtitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .gask { color: var(--vscode-editorWarning-foreground, #cca700); }
+  .grp.working .gstate { color: var(--vscode-progressBar-background); }
+  .gbody { padding: 0 0 8px 14px; }
+  .gbody > .task:first-child { padding-top: 2px; }
+  .nested { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--vscode-panel-border, var(--vscode-descriptionForeground)); }
+  .nested .task { padding: 6px 0; }
+
+  /* Hidden pages keep a size: with display: none, a page loses its scroll position */
+  #frames { position: absolute; inset: 0; pointer-events: none; }
+  iframe { position: absolute; border: 0; pointer-events: auto; }
+  iframe.off { visibility: hidden; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="chat" hidden><span id="chatNote"></span></div>
+<div id="tabs" hidden></div>
+<div id="listAnchor"><div id="list" hidden></div></div>
+<div id="content">
+<div id="progress"><div id="connect" hidden><p></p><button class="primary"></button></div><div id="groups" tabindex="-1"></div><div id="empty"></div></div>
+<div id="history" hidden></div>
+<div id="frames"></div>
+<div id="sideHead" hidden draggable="true"><span id="sideTitle"></span><button id="sideBack"></button></div>
+<div id="divider" hidden></div>
+<div id="zone" hidden></div>
+<div id="dragHint" role="status"></div>
+</div>
+<div id="dragLabel" aria-hidden="true"></div>
+<div id="settings" role="dialog" aria-modal="true" hidden></div>
+<div id="asks" hidden></div>
+<script>
+(() => {
+  const vscode = acquireVsCodeApi();
+  const $ = (id) => document.getElementById(id);
+  const t = (ja, en) => (document.documentElement.lang === 'ja' ? ja : en);
+  const frames = new Map(); // key -> { iframe, html }
+  const questionCards = new Map(); // question id -> element. Not rebuilt while the user is typing
+  const sayBoxes = new Map(); // session id -> element
+  const tabNodes = new Map(); // tab key -> element. Not rebuilt while being pressed
+  const taskNodes = new Map(); // progress key -> { json, node }
+  const MAX_PAGE_ANSWER = 100_000; // Same as bridge.ts
+  const MAX_STATE_SIZE = 200_000; // Same as store.ts
+  let pageStates = new Map(); // page key -> input state (PageState in store.ts). Not sent to Claude
+  let sessions = [];
+  let registered = true;
+  let hooksOn = false; // Whether the Claude Code hooks are set (they feed the activity)
+  let showSubagents = true; // The setting claudeSidePanel.showSubagents: when off, subagent rows and sub- bars are hidden
+  let links = {}; // Hook session id -> the MCP session id it belongs to (see groups.ts)
+  let activity = []; // Current activity of each Claude Code session (SessionActivity in activity.ts)
+  let activityTimer; // Timer that advances elapsed times. Runs only while some session is active
+  let unseen = new Set(); // Tabs updated but not yet opened
+  let owners = {}; // Unseen tab -> the MCP sessions whose update it holds (Progress and Questions are shared by every chat)
+  let solo = false; // Showing only one page in the editor area
+  let gotSessions = false; // The first content has arrived (until then, nothing is known to be gone)
+  let typingIn; // Page where the user is in the middle of typing
+  // Following the chat in front. Everything is kept; what belongs to other chats is only left out of the display, so
+  // typed text and page state survive switching
+  let chat = null; // { id?, title }: the Claude chat in front. null: not following
+  let waitingChat; // A change of chat held back while the user types here
+  let scope = vscode.getState()?.scope === 'all' ? 'all' : 'chat'; // The user's choice
+  let peek; // A session whose question a notification asked to show, in another chat: show all until it is answered. Not remembered
+  let picked; // A chat chosen with its button that is not the one in front. Dropped when another chat comes to the front
+  let saidFilter = null; // The chat the extension was last told is filtered on
+  // A chat can be dragged out of the pane into a Side Panel of its own. That one is locked to the chat; the pane leaves the chat out
+  let locked = typeof vscode.getState()?.lock === 'string' ? vscode.getState().lock : undefined; // The chat this view is locked to
+  let detached = []; // The chats taken out into views of their own (the pane leaves them out)
+  const isDetached = (id) => !locked && id !== undefined && detached.includes(id);
+  const chatClosed = new Set(); // Groups collapsed while showing one chat
+  const cleared = new Set(); // Ended sessions the user removed from the progress, until they connect again
+  // One tab can be dragged to an edge of the pane, which then shows it in a second area beside the main one
+  const SIDES = ['left', 'right', 'top', 'bottom'];
+  const toSplit = (s) => (s && typeof s.key === 'string' && SIDES.includes(s.side)
+    ? { key: s.key, side: s.side, ratio: Math.min(0.8, Math.max(0.2, Number(s.ratio) || 0.5)) } : undefined);
+  // The tabs (level 2) belong to the content shown (level 1): each chat, and all chats together ('*'), keeps its own tab in front
+  // and its own docked tab. active and split hold those of the scope shown (shownScope); the others wait in scopes.
+  // Switching chats swaps them (useScope); ids that change are carried over (the rekey message)
+  const MAX_SCOPES = 30;
+  const toView = (v) => (v && typeof v === 'object' ? { active: typeof v.active === 'string' ? v.active : undefined, split: toSplit(v.split) } : undefined);
+  const scopes = new Map(Object.entries(vscode.getState()?.scopes ?? {}).flatMap(([key, v]) => (toView(v) ? [[key, toView(v)]] : [])));
+  let shownScope = typeof vscode.getState()?.shown === 'string' ? vscode.getState().shown : undefined; // Whose tabs active and split are
+  let active = vscode.getState()?.active ?? 'progress'; // Tab that was open before the reload
+  let split = toSplit(vscode.getState()?.split); // { key, side, ratio }: ratio is the second area's share
+  let sideKey; // The tab shown in the second area now: none while it is not there or it is the only tab
+  let shownTabs = []; // Keys of all tabs shown, the docked one included
+  let draggingTab; // The tab being dragged, which can be docked
+  let reported = {}; // What the extension was last told is in view: { tab, also, filter, split }
+  const renamedChats = new Map(); // Old Claude session id -> new (from rekey), for a chat in front that still names the old one
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  /**
+   * Let the user drag an element out of the pane: onOut runs when it is dropped outside this view (not when dropped on it).
+   * Escape cancels only while the pointer is still over the pane: the browser sends no key events during a drag that has left it,
+   * so Escape pressed outside counts as a drop there.
+   * Inside a VS Code webview, dragend does not tell reliably where the drop was (its position and dropEffect vary),
+   * so watch the drag itself: dragover keeps firing while the pointer is over this view and stops once it leaves.
+   * VS Code shows no drop marks for a drag that starts in a webview, so describe() says what a drop does: { label, inside, out }.
+   * label follows the pointer (also outside the pane); the hint in the pane says inside, and out once the pointer has left it
+   */
+  let endDragOut; // Stops watching the drag out in progress, for a drag whose dragend never comes
+  /** The dragged element left the page (its tab closed, say), so no dragend comes: stop showing the hint */
+  function droppedDragOut() {
+    if (endDragOut && !endDragOut.root.isConnected) endDragOut();
+  }
+  function dragOut(root, kind, onOut, describe) {
+    root.draggable = true;
+    let cancelled = false;
+    let left = false; // The pointer left this view
+    let lastOver = 0; // When dragover last fired here
+    let said; // What the hint says now
+    const hint = (out) => {
+      if (!said || hint.out === out) return;
+      hint.out = out;
+      $('dragHint').textContent = out ? said.out : said.inside;
+      $('dragHint').classList.toggle('out', out);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') cancelled = true; };
+    const onOver = (e) => {
+      lastOver = Date.now();
+      left = false;
+      hint(false);
+      e.preventDefault(); // Dropping back on the pane is a cancel, not "not allowed"
+    };
+    const onLeave = (e) => {
+      // Leaving one element for another fires this too; only the edge of the view counts
+      if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1 || e.relatedTarget === null) {
+        left = true;
+        hint(true);
+      }
+    };
+    const stopWatching = () => {
+      removeEventListener('keydown', onKey, true);
+      removeEventListener('dragover', onOver, true);
+      removeEventListener('dragleave', onLeave, true);
+      removeEventListener('drop', onDrop, true);
+      said = undefined;
+      $('dragHint').textContent = '';
+      $('dragHint').classList.remove('out');
+      if (!draggingTab) document.body.classList.remove('tab-drag');
+      if (endDragOut === stopWatching) endDragOut = undefined;
+    };
+    stopWatching.root = root;
+    const onDrop = (e) => { e.preventDefault(); cancelled = true; }; // Dropped on the pane itself
+    root.addEventListener('dragstart', (e) => {
+      endDragOut?.(); // An earlier drag whose dragend never came
+      endDragOut = stopWatching;
+      cancelled = false;
+      left = false;
+      lastOver = Date.now();
+      addEventListener('keydown', onKey, true);
+      addEventListener('dragover', onOver, true);
+      addEventListener('dragleave', onLeave, true);
+      addEventListener('drop', onDrop, true);
+      e.dataTransfer.setData('application/x-side-panel-tab', kind); // Not text, so dropping it in a text editor inserts nothing
+      e.dataTransfer.effectAllowed = 'move';
+      root.classList.add('dragging');
+      document.body.classList.add('tab-drag'); // Pages must not take the pointer: a drop on one would look like a drop outside
+      said = describe?.();
+      if (said) {
+        $('dragLabel').textContent = said.label;
+        e.dataTransfer.setDragImage($('dragLabel'), 12, 12);
+        hint.out = undefined;
+        hint(false);
+      }
+    });
+    root.addEventListener('dragend', (e) => {
+      root.classList.remove('dragging');
+      stopWatching();
+      if (cancelled) return; // Escape, or dropped on the pane
+      const outside = left || Date.now() - lastOver > 1000
+        || e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+      if (outside) onOut();
+    });
+  }
+  /** What dragging out of the pane does, for dragOut: kind is 'chat', 'page', or 'docked' (the page in the second area) */
+  function outText(name, kind) {
+    return kind === 'chat' ? {
+      label: t(`↗ ${name} — ペインの外で離すと横に開く`, `↗ ${name} — drop outside the pane to open it beside`),
+      inside: t(`ペインの外（隣のエディターなど）で離すと、「${name}」だけの Side Panel を横に開きます。ペインの上で離すと取り消し`, `Drop outside the pane (on an editor beside it, for example) to open a Side Panel of "${name}" alone beside the pane. Drop on the pane to cancel`),
+      out: t(`離すと「${name}」の Side Panel を横に開きます`, `Release to open the Side Panel of "${name}" beside the pane`),
+    } : {
+      label: t(`↗ ${name} — ペインの外で離すと横に開く`, `↗ ${name} — drop outside the pane to open it beside`),
+      inside: kind === 'docked'
+        ? t('ペインの外で離すと、このページを横のエディターで開きます。ペインの真ん中で離すと元の場所に戻し、別の端で離すとそちらへ移します', 'Drop outside the pane to open this page in an editor beside it, in the middle of the pane to put it back, or on another edge to move it there')
+        : shownTabs.length < 2
+          ? t('ペインの外で離すと、このページを横のエディターで開きます。ペインの上で離すと取り消し', 'Drop outside the pane to open this page in an editor beside it. Drop on the pane to cancel')
+          : t('ペインの外で離すと、このページを横のエディターで開きます。ペインの端で離すと並べて表示します', 'Drop outside the pane to open this page in an editor beside it, or on an edge of the pane to show it side by side'),
+      out: t('離すと、このページを横のエディターで開きます', 'Release to open this page in an editor beside the pane'),
+    };
+  }
+
+  function closeButton(message, what) {
+    const button = el('button', 'close', '×');
+    button.title = what ? t(`閉じる: ${what}`, `Close: ${what}`) : t('閉じる', 'Close');
+    button.setAttribute('aria-label', button.title);
+    button.onclick = () => vscode.postMessage(message);
+    return button;
+  }
+
+  /**
+   * Make the children match the order of nodes. Re-attaching a field being typed in loses focus and breaks Japanese IME conversion,
+   * so leave the nodes that stay where they are, and arrange the others around them, anchoring on the focused node first.
+   */
+  function sync(parent, nodes) {
+    for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+    if (!nodes.length) return;
+    const focused = nodes.findIndex((n) => n.parentNode === parent && n.contains(document.activeElement));
+    const pivot = Math.max(focused, 0);
+    if (nodes[pivot].parentNode !== parent) parent.prepend(nodes[pivot]);
+    for (let i = pivot - 1; i >= 0; i--) if (nodes[i + 1].previousSibling !== nodes[i]) nodes[i + 1].before(nodes[i]);
+    for (let i = pivot + 1; i < nodes.length; i++) if (nodes[i - 1].nextSibling !== nodes[i]) nodes[i - 1].after(nodes[i]);
+  }
+
+  /** Forget entries no longer in use */
+  function prune(map, keys) {
+    for (const key of map.keys()) if (!keys.includes(key)) map.delete(key);
+  }
+
+  /** A single-line input and a send button. Enter that confirms Japanese IME conversion does not send. */
+  function inputRow(placeholder, label, send) {
+    const row = el('div', 'row');
+    const input = el('input');
+    input.type = 'text';
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    const button = el('button', 'primary', label);
+    button.onclick = () => send(input.value.trim(), input);
+    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) button.click(); };
+    row.append(input, button);
+    return Object.assign(row, { input, button });
+  }
+
+  const ICONS = {
+    // Three dots: more actions
+    more: '<svg viewBox="0 0 16 16"><path d="M3 8h.01M8 8h.01M13 8h.01" stroke-width="2"/></svg>',
+    // An arrow leaving a frame: single page
+    one: '<svg viewBox="0 0 16 16"><path d="M7 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/></svg>',
+  };
+
+  function iconButton(className, icon, label, message) {
+    const button = el('button', `icon ${className}`);
+    button.innerHTML = ICONS[icon]; // Only fixed strings go here
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.onclick = () => vscode.postMessage(message());
+    return button;
+  }
+
+  const LABELS = { running: '', done: t('完了', 'Done'), failed: t('失敗', 'Failed'), stopped: t('中断', 'Stopped') };
+
+  function duration(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h) return t(`${h}時間${m}分`, `${h}h ${m}m`);
+    if (m) return t(`${m}分${s % 60}秒`, `${m}m ${s % 60}s`);
+    return t(`${s}秒`, `${s}s`);
+  }
+
+  /** Estimate the remaining time from the time per item so far. Not shown until 2 items are done. */
+  function timeText(task, state, now) {
+    if (state !== 'running') return t(`所要 ${duration(task.updatedAt - task.startedAt)}`, `Took ${duration(task.updatedAt - task.startedAt)}`);
+    const elapsed = t(`経過 ${duration(now - task.startedAt)}`, `${duration(now - task.startedAt)} elapsed`);
+    if (task.done < 2 || task.done >= task.total) return elapsed;
+    const rest = ((task.updatedAt - task.startedAt) / task.done) * (task.total - task.done) - (now - task.updatedAt);
+    if (rest < 10_000) return elapsed + t('　残り まもなく', ', almost done');
+    const rounded = Math.ceil(rest / 10_000) * 10_000; // Round up first, so 55 s reads "1m", not "1m 0s"
+    const about = rounded < 60_000 ? duration(rounded) : t(`${Math.ceil(rest / 60_000)}分`, `${Math.ceil(rest / 60_000)}m`);
+    return elapsed + t(`　残り 約${about}`, `, about ${about} left`);
+  }
+
+  setInterval(() => {
+    for (const node of document.querySelectorAll('.time')) if (node.task.state === 'running') node.update();
+  }, 1000);
+
+  function renderTask(session, task) {
+    const state = task.state === 'running' && !session.connected ? 'stopped' : task.state;
+    const percent = Math.floor((task.done / task.total) * 100);
+
+    const root = el('section', `task ${state}`);
+    const head = el('div', 'head');
+    head.append(el('span', 'title', task.title));
+    if (LABELS[state]) head.append(el('span', 'note', LABELS[state]));
+    head.append(el('span', 'count', t(`${percent}%　${task.done}件/${task.total}件`, `${percent}%  ${task.done}/${task.total}`)), closeButton({ type: 'dismiss', sessionId: session.id, taskId: task.id }, task.title));
+
+    const bar = el('div', 'bar');
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', task.title);
+    bar.setAttribute('aria-valuenow', String(percent));
+    const fill = el('div', 'fill');
+    fill.style.width = `${percent}%`;
+    bar.append(fill);
+    const time = el('div', 'note time');
+    time.task = { state };
+    time.update = () => { time.textContent = timeText(task, state, Date.now()); };
+    time.update();
+    root.append(head, bar, time);
+    if (task.note) root.append(el('div', 'note', task.note));
+
+    if (task.steps.length) {
+      const list = el('ol');
+      task.steps.forEach((name, i) => {
+        const kind = i < task.done ? 'ok' : i === task.done ? 'now' : '';
+        const mark = kind === 'ok' ? '✓' : kind === 'now' ? (state === 'failed' ? '✕' : '●') : '○';
+        const item = el('li', kind);
+        item.append(el('span', 'mark', mark), el('span', '', name));
+        list.append(item);
+      });
+      root.append(list);
+    }
+    return root;
+  }
+
+  /** A short message to Claude while it works. label names the Claude it goes to (folder / main task) */
+  function sayBox(session, label) {
+    let box = sayBoxes.get(session.id);
+    if (!box) {
+      box = el('section', 'say');
+      const row = inputRow('', t('送る', 'Send'), (text, input) => {
+        if (!text) return;
+        vscode.postMessage({ type: 'note', sessionId: session.id, text });
+        input.value = '';
+      });
+      box.append(el('div', 'label'), row, el('ul'));
+      sayBoxes.set(session.id, box);
+    }
+    const [heading, { input, button }] = box.children;
+    const hint = !session.connected ? t('このセッションは終わっています', 'This session has ended') : t('💬 Claude にひとこと（「送る」で伝えます）', '💬 Message Claude (press Send)');
+    const title = t(`💬 Claude にひとこと — ${label}`, `💬 Message Claude — ${label}`);
+    if (heading.textContent !== title) heading.textContent = title;
+    box.title = title;
+    if (input.placeholder !== hint) {
+      input.placeholder = hint;
+      input.title = hint;
+      input.setAttribute('aria-label', hint);
+    }
+    button.disabled = !session.connected;
+    box.lastChild.replaceChildren(...session.notes.map((n) => el('li', '', `${n.delivered ? t('✓ 伝えました', '✓ Delivered') : t('○ 次の更新のときに伝わります', '○ Delivered at the next update')}: ${n.text}`)));
+    return box;
+  }
+
+  /** If there is unsent text, keep the box even after the work ends */
+  function isDrafting(session) {
+    const input = sayBoxes.get(session.id)?.children[1].input;
+    return input !== undefined && (input.value.trim() !== '' || (session.connected && input === document.activeElement));
+  }
+
+  // ---- Claude's activity ----
+
+  const IDLE_HIDE_MS = 30 * 60 * 1000; // Same as notifier.ts
+
+  function elapsed(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = String(seconds % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+  }
+
+  function stateText(a, now) {
+    const time = elapsed(now - a.since);
+    switch (a.state) {
+      case 'tool': return [`${a.tool.name}${a.tool.text ? `: ${a.tool.text}` : ''}`, elapsed(now - a.tool.since)];
+      case 'permission': return [t('許可を待っています', 'Waiting for your permission'), time];
+      case 'compacting': return [t('会話を圧縮しています', 'Compacting the conversation'), time];
+      case 'thinking': return [t('考えています', 'Thinking'), time];
+      default: return [a.failed ? t('エラーで止まりました', 'Stopped with an error') : t('入力を待っています', 'Waiting for your input'), ''];
+    }
+  }
+
+  const DONE_SHOW_MS = 60 * 1000; // Same as activity.ts
+
+  /** Subagents still running, or finished a moment ago. Received strings only go through textContent */
+  function shownAgents(a, now) {
+    return (a.subagents ?? []).filter((r) => r.endedAt === undefined || now - r.endedAt <= DONE_SHOW_MS);
+  }
+
+  function renderSubagents(a, now) {
+    const rows = shownAgents(a, now);
+    if (!rows.length) return undefined;
+    const list = el('ul', 'subs');
+    for (const r of rows) {
+      const item = el('li', `sub${r.endedAt !== undefined ? ' ended' : ''}`);
+      const line = el('div', 'line');
+      const time = r.endedAt !== undefined ? t(`完了 ${elapsed(r.endedAt - r.startedAt)}`, `done ${elapsed(r.endedAt - r.startedAt)}`) : elapsed(now - r.startedAt);
+      line.append(el('span', 'type', r.type || t('サブエージェント', 'subagent')), el('span', 'note dur', time));
+      item.append(line);
+      if (r.description) item.append(el('div', 'note desc', r.description));
+      if (r.endedAt === undefined && r.tool) {
+        item.append(el('div', 'note now', `${r.tool.name}${r.tool.text ? `: ${r.tool.text}` : ''} ${elapsed(now - r.tool.startedAt)}`));
+      }
+      list.append(item);
+    }
+    if (a.moreAgents > 0) list.append(el('li', 'note', t(`ほか ${a.moreAgents} 個`, `+${a.moreAgents} more`)));
+    return list;
+  }
+
+  function renderActs(a, now) {
+    const node = el('section', `act ${a.state}${a.failed ? ' failed' : ''}`);
+    const [text, time] = stateText(a, now);
+    const head = el('div', 'head');
+    const state = el('span', 'state');
+    state.append(el('span', 'dot'), text);
+    const started = new Date(a.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    head.append(state, el('span', 'note', time), el('span', 'note where', t(`${started} から`, `since ${started}`)));
+    node.append(head);
+    if (a.tool?.count > 1) node.append(el('div', 'note', t(`ほかに ${a.tool.count - 1} 個のツールを同時に実行中`, `${a.tool.count - 1} more ${a.tool.count === 2 ? 'tool' : 'tools'} running`)));
+    if (a.state === 'permission' && a.asking) node.append(el('div', 'note', a.asking));
+    const facts = [];
+    if (a.agents) facts.push(t(`サブエージェント ${a.agents} 個が動作中`, `${a.agents} ${a.agents === 1 ? 'subagent' : 'subagents'} running`));
+    if (a.usage) {
+      facts.push(t(`会話の長さ ${a.usage.context.toLocaleString()} トークン`, `Conversation ${a.usage.context.toLocaleString()} tokens`));
+      if (a.usage.input !== undefined && a.usage.output !== undefined) {
+        facts.push(t(`このチャットの合計 入力 ${a.usage.input.toLocaleString()}・出力 ${a.usage.output.toLocaleString()} トークン`, `This chat: ${a.usage.input.toLocaleString()} input, ${a.usage.output.toLocaleString()} output tokens`));
+      }
+    }
+    if (facts.length) {
+      const line = el('div', 'note', facts.join(' · '));
+      if (a.usage?.input !== undefined) line.title = t('このチャット（Claude Code のこのセッション）で Claude が読み書きした量です。入力には、毎回の応答でそれまでの会話をキャッシュから読み直した分も含みます。Side Panel 自体は AI を使いません', 'Tokens Claude read and wrote in this chat (this Claude Code session). Input includes the earlier conversation re-read from the cache for each response. Side Panel itself uses no AI');
+      node.append(line);
+    }
+    return node;
+  }
+
+  // ---- One group per Claude session ----
+
+  const isSubTask = (task) => /^sub-/i.test(task.id); // The id the parent gives a subagent (see the instructions to Claude)
+  const lastName = (path) => (path || '').split(/[\\/]/).filter(Boolean).pop() || '';
+  const groupOpen = vscode.getState()?.groups ?? {}; // Manual expand or collapse, by group id
+  const groupNodes = new Map(); // group id -> { root, head, body, open }
+  const startPrompt = el('div', 'act-start', t('Claude の状況（考え中、実行中のツール、許可待ち、トークン数）を表示できます。', 'Show what Claude is doing (thinking, running tools, waiting for permission, context size).'));
+  const startButton = el('button', 'primary', t('始める', 'Start'));
+  startButton.onclick = () => vscode.postMessage({ type: 'startActivity' });
+  startPrompt.append(startButton);
+
+  const MAX_GROUP_STATES = 50;
+
+  /** Remember the tab and the groups the user opened or closed (survives reloads). Not the page input: see saveState below */
+  function saveViewState() {
+    if (solo) return;
+    for (const key of Object.keys(groupOpen).slice(0, -MAX_GROUP_STATES)) delete groupOpen[key];
+    stash();
+    vscode.setState({ active, split, shown: shownScope, scopes: Object.fromEntries(scopes), groups: groupOpen, scope, theme: themeChoice, lock: locked, pastFilter, settings: settingsState() });
+  }
+
+  // ---- Which chat is shown ----
+
+  /** The chat whose content alone is shown, if any */
+  const filterId = () => {
+    if (solo) return undefined;
+    if (locked) return locked;
+    if (!chat || scope !== 'chat' || peek) return undefined;
+    // A picked chat that was taken out leaves the pane following the chat in front again
+    const id = picked && chat.chats?.some((c) => c.id === picked) && !isDetached(picked) ? picked : chat.id;
+    return isDetached(id) ? undefined : id; // The chat in front has a view of its own: here, show the others
+  };
+  /**
+   * Same as inChat in chats.ts: a session of unknown owner shows in the pane while connected, never in the view of one chat's own.
+   * id: the chat shown alone, or undefined for all
+   */
+  const inViewOf = (session, id) =>
+    !isDetached(session.claudeSessionId) && (!id || (session.claudeSessionId ? session.claudeSessionId === id : !locked && session.connected));
+  const inView = (session) => inViewOf(session, filterId());
+  /** Whether the view shows the MCP session with this id (a session that is gone counts as shown) */
+  const shownId = (id) => {
+    const session = sessions.find((s) => s.id === id);
+    return !session || inView(session);
+  };
+  const groupInViewOf = (g, id) => (g.session ? inViewOf(g.session, id) : (!id || g.act.session === id) && !isDetached(g.act.session));
+  const groupInView = (g) => groupInViewOf(g, filterId());
+  const shownSessions = () => sessions.filter(inView);
+
+  function isTyping() {
+    const focused = document.activeElement;
+    return document.hasFocus() && ((focused?.matches('input[type=text]') && focused.value !== '') || ((typingIn === active || typingIn === sideKey) && focused === frames.get(typingIn)?.iframe));
+  }
+
+  // Whether the user is using the pane: something was moved, pressed or turned a moment ago (also inside a page, which reports
+  // it), or the pointer still rests on the pane. A new page then waits (marked as unread) instead of taking the place of what is
+  // being looked at. Not scroll events: content that grows or shrinks scrolls on its own. The resting pointer is trusted only
+  // for a while, as :hover can stay behind in a hidden webview
+  const TOUCH_MS = 8000;
+  const HOVER_MS = 2 * 60 * 1000;
+  let touchedAt = 0;
+  const touch = () => { touchedAt = Date.now(); };
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(type, touch, { capture: true, passive: true });
+  addEventListener('visibilitychange', () => { touchedAt = 0; });
+  const isTouching = () => Date.now() - touchedAt < TOUCH_MS || (document.documentElement.matches(':hover') && Date.now() - touchedAt < HOVER_MS);
+
+  /** The page of a question that waits in a chat now shown (a question without a page shows under every tab) */
+  function askedTab() {
+    for (const s of shownSessions()) for (const q of s.questions) if (questionTab(s, q) !== 'questions') return questionTab(s, q);
+    return undefined;
+  }
+
+  /** The current id of a chat that went on as another session */
+  function currentChat(id) {
+    for (let i = 0; i < renamedChats.size && renamedChats.has(id); i++) id = renamedChats.get(id);
+    return id;
+  }
+
+  /** Take a new chat in front. Call useScope after it */
+  function takeChat(next) {
+    // A chat in front sent (or held back while typing) before its id changed names the old one
+    if (next && renamedChats.size) {
+      const renamed = (c) => (c.id !== undefined && renamedChats.has(c.id) ? { ...c, id: currentChat(c.id) } : c);
+      next = { ...renamed(next), ...(next.chats ? { chats: next.chats.map(renamed) } : {}) };
+    }
+    // Only another chat in front ends peeking and a pick; the same tab getting identified late does not
+    const frontChanged = next?.title !== chat?.title || (next?.id && chat?.id && next.id !== chat.id);
+    if (frontChanged) { peek = undefined; picked = undefined; }
+    if (picked && !next?.chats?.some((c) => c.id === picked)) picked = undefined; // The picked chat was closed
+    chat = next;
+  }
+
+  // ---- The tabs of each chat ----
+
+  /** The scope whose tabs are shown: the chat shown alone, or '*' for all */
+  const scopeKey = () => filterId() ?? '*';
+
+  /** Put the tabs of the scope shown away with the others (the most recent last, so the oldest are forgotten first) */
+  function stash() {
+    if (solo || shownScope === undefined) return;
+    scopes.delete(shownScope);
+    scopes.set(shownScope, { active, split });
+    while (scopes.size > MAX_SCOPES) scopes.delete(scopes.keys().next().value);
+  }
+
+  /** The tabs of a chat as this view has them, to hand over with the chat */
+  const viewOf = (id) => (id === shownScope ? { active, split } : scopes.get(id));
+
+  /** After what is shown may have changed to another chat (or to all), bring out that scope's tabs. Returns whether it changed */
+  function useScope() {
+    if (solo) return false;
+    const now = scopeKey();
+    if (now === shownScope) return false;
+    const first = shownScope === undefined; // The first since the view opened: a dock restored from an older version stays
+    stash();
+    shownScope = now;
+    const view = scopes.get(now);
+    split = view ? view.split : first ? split : undefined;
+    // A question waiting there first, then the tab last viewed there. A scope seen for the first time keeps the tab if it has it
+    const wanted = askedTab() ?? view?.active ?? active;
+    active = exists(wanted) ? wanted : 'progress';
+    return true;
+  }
+
+  /** The sessions whose update an unseen tab holds. Without word from the extension: a page's own session, or for a shared tab those shown */
+  function ownersOf(key) {
+    if (Array.isArray(owners[key])) return owners[key];
+    const page = sessions.find((s) => key.startsWith(`${s.id}/`));
+    return page ? [page.id] : shownSessions().map((s) => s.id);
+  }
+
+  /** The tab has an update of a session this view shows */
+  const hasNews = (key) => unseen.has(key) && ownersOf(key).some(shownId);
+
+  /** Looking at the tab sees the updates of the sessions shown; those of other chats stay */
+  function clearSeen(key) {
+    if (!key || !unseen.has(key)) return;
+    const left = ownersOf(key).filter((id) => !shownId(id));
+    if (left.length) owners[key] = left;
+    else {
+      unseen.delete(key);
+      delete owners[key];
+    }
+  }
+
+  /** A session has a question, an unseen page or progress not seen yet */
+  const sessionNews = (s) => s.questions.length > 0 || isDrafting(s) || [...unseen].some((key) => ownersOf(key).includes(s.id));
+
+  /** Something in a chat that is not shown wants attention */
+  function hiddenNews() {
+    if (!filterId()) return false;
+    return sessions.some((s) => !inView(s) && !isDetached(s.claudeSessionId) && sessionNews(s))
+      || activity.some((a) => a.state === 'permission' && !isDetached(a.session) && !groupInView({ session: sessions.find((s) => s.id === links[a.session]), act: a }));
+  }
+
+  /** The same for one chat that is not shown */
+  function chatNews(id) {
+    if (!id || !filterId() || id === filterId() || isDetached(id)) return false; // With All, everything is already shown
+    return sessions.some((s) => s.claudeSessionId === id && sessionNews(s)) || activity.some((a) => a.session === id && a.state === 'permission');
+  }
+
+  /** Show only this chat (or every chat, with undefined) */
+  function choose(id) {
+    scope = id ? 'chat' : 'all';
+    picked = id && id !== chat?.id ? id : undefined;
+    peek = undefined;
+    useScope();
+    render();
+    saveViewState();
+  }
+
+  const chatButtons = new Map(); // chat id or title -> button
+  const allButton = el('button');
+  allButton.textContent = t('すべて', 'All');
+  allButton.dataset.scope = 'all';
+  allButton.onclick = () => choose(undefined);
+
+  /** The extension must know what is really hidden, to decide whether to notify */
+  function tellFilter() {
+    const filter = filterId() ?? null;
+    if (solo || locked || filter === saidFilter) return;
+    saidFilter = filter;
+    vscode.postMessage({ type: 'scope', filter });
+  }
+
+  /** A session has something to show: progress (unless removed from it), a page or a question */
+  const hasContent = (s) => s.panes.length > 0 || s.questions.length > 0 || (!cleared.has(s.id) && (s.tasks.length > 0 || isDrafting(s)));
+
+  // Only what is alive makes the choice worth a bar: a connected session (a Claude in a terminal, a chat whose tab was closed
+  // while it still runs) or the activity of a Claude. What ended (progress left by a closed chat) does not; its pages stay in history
+  // A Claude still working (or asking for permission) counts even while its MCP session is reconnecting; SessionEnd removes the activity
+  const liveGroup = (g) => (g.session ? g.session.connected || (g.act !== undefined && g.act.state !== 'idle') : true);
+
+  /** Whether "All" shows something alive that showing only this chat leaves out */
+  function allShowsMore(id) {
+    return sessions.some((s) => s.connected && hasContent(s) && inViewOf(s, undefined) && !inViewOf(s, id))
+      || groupList(Date.now()).some((g) => liveGroup(g) && groupInViewOf(g, undefined) && !groupInViewOf(g, id));
+  }
+
+  /** How many owners the content shown under "All" has (chats, and sessions or activity of unknown chat) */
+  function ownersInAll() {
+    const owner = (s) => s.claudeSessionId ?? `mcp:${s.id}`;
+    const keys = new Set(sessions.filter((s) => s.connected && hasContent(s) && inViewOf(s, undefined)).map(owner));
+    // A group shows a session through its activity alone too (working, nothing to show yet)
+    for (const g of groupList(Date.now())) if (liveGroup(g) && groupInViewOf(g, undefined)) keys.add(g.session ? owner(g.session) : g.act.session);
+    return keys.size;
+  }
+
+  /**
+   * The bar is shown only when it offers a real choice: two chats to pick from, or one and something more under "All".
+   * With no chat that can be picked (the one in front is not identified), only when "All" mixes the content of several.
+   * Hiding it changes nothing of what is shown or remembered, so it can come back without the tabs moving
+   */
+  function barNeeded(choosable) {
+    if (choosable.length >= 2) return true;
+    if (choosable.length === 1) return allShowsMore(choosable[0].id);
+    return ownersInAll() >= 2;
+  }
+
+  function renderChat() {
+    if (solo || locked !== undefined || !chat) $('chat').hidden = true;
+    if (solo || locked) return;
+    const shown = filterId();
+    tellFilter();
+    if (!chat) return;
+    // One button per chat open in an editor tab (the one in front in bold), then All
+    const list = (chat.chats?.length ? chat.chats : [{ id: chat.id, title: chat.title }]).filter((c) => !isDetached(c.id));
+    const buttons = list.map((c, i) => {
+      const key = c.id ?? `?${i}:${c.title}`;
+      let button = chatButtons.get(key);
+      if (!button) {
+        button = el('button');
+        button.append(el('span'));
+        button.onclick = () => choose(button.chatId);
+        // Dragging the button out of the pane opens the chat in a Side Panel of its own, beside the pane
+        // It takes its tabs along: the tab in front and the docked one
+        dragOut(button, 'chat', () => button.chatId && vscode.postMessage({ type: 'detachChat', chatId: button.chatId, title: button.firstChild.textContent, view: viewOf(button.chatId) }),
+          () => (button.chatId ? outText(button.firstChild.textContent, 'chat') : undefined));
+        chatButtons.set(key, button);
+      }
+      button.chatId = c.id;
+      const front = chat.chats ? c.front === true : true;
+      const news = chatNews(c.id);
+      if (button.firstChild.textContent !== c.title) button.firstChild.textContent = c.title;
+      button.disabled = !c.id;
+      button.classList.toggle('front', front);
+      if (front) button.dataset.scope = 'chat';
+      else delete button.dataset.scope;
+      button.classList.toggle('marked', news);
+      button.setAttribute('aria-pressed', String(c.id !== undefined && c.id === shown));
+      const notes = [front && t('前面のチャット', 'The chat in front'), !c.id && t('このチャットの内容を特定できません', 'This chat cannot be identified'), c.id && t('外へドラッグすると、このチャットだけの Side Panel を開きます', 'Drag it out to open this chat in a Side Panel of its own'), news && t('質問や更新があります', 'Has a question or an update')].filter(Boolean);
+      button.title = [c.title, ...notes].join(' — ');
+      button.setAttribute('aria-label', button.title);
+      return button;
+    });
+    for (const [key, button] of chatButtons) if (!buttons.includes(button)) chatButtons.delete(key);
+    const news = hiddenNews();
+    allButton.setAttribute('aria-pressed', String(!shown));
+    allButton.classList.toggle('marked', news);
+    allButton.title = news ? t('ほかのチャットに質問や更新があります', 'Another chat has a question or an update') : '';
+    allButton.setAttribute('aria-label', news ? `${allButton.textContent} (${allButton.title})` : allButton.textContent);
+    const who = $('chatNote');
+    const text = !shown && !chat.id ? t('前面のチャットを特定できないため、すべて表示中', 'The chat in front is not identified: showing all') : '';
+    if (who.textContent !== text) who.textContent = text;
+    who.title = text;
+    if ($('chat').querySelector('.dragging')) return; // Do not move the button being dragged, nor the content under it
+    sync($('chat'), [...buttons, allButton, who]);
+    droppedDragOut();
+    // Also while "All" has news: an update of a chat that has ended is seen there, then the bar goes
+    const choosable = list.filter((c) => c.id);
+    const show = news || barNeeded(choosable);
+    const set = choosable.map((c) => c.id).join('\n');
+    const chatsChanged = set !== barChats;
+    barChats = set;
+    if (show || $('chat').hidden || chatsChanged) { // Shown at once; hidden at once when the chats change (the user's own doing)
+      barHideAt = undefined;
+      clearTimeout(barTimer);
+      setBarHidden(!show);
+      return;
+    }
+    // Otherwise hidden a moment later: a Claude whose MCP server is reconnecting comes back meanwhile
+    barHideAt ??= Date.now() + BAR_HIDE_DELAY_MS;
+    clearTimeout(barTimer);
+    if (Date.now() >= barHideAt) {
+      barHideAt = undefined;
+      setBarHidden(true);
+    } else barTimer = setTimeout(renderChat, barHideAt - Date.now());
+  }
+
+  const BAR_HIDE_DELAY_MS = 5000;
+  let barChats; // The chats that could be picked when the bar was last decided
+  let barHideAt; // When the bar, no longer needed, is hidden
+  let barTimer;
+
+  function setBarHidden(hide) {
+    // Focus on a button that goes away would fall to nothing: give it to the tab in front
+    if (hide && !$('chat').hidden && $('chat').contains(document.activeElement)) (active === 'progress' ? tabNodes.get(active)?.firstChild : pick)?.focus();
+    $('chat').hidden = hide;
+  }
+
+  /** The sessions to show, in the order the extension sends them, with the hook activity paired to each */
+  function groupList(now) {
+    const pairedTo = new Map(Object.entries(links).map(([act, session]) => [session, act]));
+    const shown = activity.filter((a) => a.state !== 'idle' || a.agents > 0 || now - a.updatedAt < IDLE_HIDE_MS);
+    const byId = new Map(shown.map((a) => [a.session, a]));
+    const list = [];
+    for (const session of sessions) {
+      if (session.connected) cleared.delete(session.id); // Back again: show it
+      if (cleared.has(session.id)) continue;
+      const act = byId.get(pairedTo.get(session.id));
+      if (session.tasks.length || act || isDrafting(session)) list.push({ id: session.id, session, act });
+    }
+    for (const act of shown) if (!links[act.session]) list.push({ id: `act:${act.session}`, session: undefined, act });
+    return list;
+  }
+
+  function mainTask(session) {
+    return session?.tasks.find((x) => x.id === 'main') ?? session?.tasks.find((x) => !isSubTask(x)) ?? session?.tasks[0];
+  }
+
+  /** Whether the MCP session itself is working. Only this decides whether its message box is shown */
+  function sessionWorking(session) {
+    return session !== undefined && ((session.connected && (session.tasks.some((x) => x.state === 'running') || session.notes.some((n) => !n.delivered))) || isDrafting(session));
+  }
+
+  /** For the header and for opening the group: the paired hook activity counts too */
+  function isWorking({ session, act }) {
+    return sessionWorking(session) || (act !== undefined && act.state !== 'idle');
+  }
+
+  function groupHead(g, now, working) {
+    const { session, act } = g;
+    // A session's own folder, never the paired activity's: the header and the message box name the Claude that gets the message
+    const folder = session ? lastName(session.cwd) || 'Claude Code' : act?.folder || 'Claude Code';
+    const task = mainTask(session);
+    const ended = session !== undefined && !session.connected;
+    const status = ended ? t('終了', 'ended') : working ? t('作業中', 'working') : t('入力待ち', 'idle');
+    const parts = [el('span', 'chev', ''), el('span', 'gname', folder)];
+    if (task?.title) parts.push(el('span', 'gtitle', task.title));
+    const result = task && (task.state === 'running' && ended ? 'stopped' : task.state);
+    if (result && LABELS[result]) parts.push(el('span', 'note', LABELS[result])); // Done, Failed or Stopped stays visible while collapsed
+    if (session?.questions.length) parts.push(el('span', 'gask', t('質問あり', 'question')));
+    parts.push(el('span', 'note gstate', status));
+    if (act && !ended && act.state !== 'idle') parts.push(el('span', 'note gtime', elapsed(now - act.since)));
+    return { parts, folder, title: task?.title ?? '' };
+  }
+
+  function renderGroups(now) {
+    const list = groupList(now);
+    prune(groupNodes, list.map((g) => g.id));
+    const nodes = list.map((g) => {
+      let node = groupNodes.get(g.id);
+      if (!node) {
+        const root = el('section', 'grp');
+        const row = el('div', 'grow');
+        const head = el('button', 'ghead');
+        const close = el('button', 'close', '×');
+        close.title = t('終わったチャットの表示を消す', 'Remove this ended chat');
+        close.setAttribute('aria-label', close.title);
+        const body = el('div', 'gbody');
+        row.append(head, close);
+        root.append(row, body);
+        node = { root, head, close, body, open: true };
+        // Its tasks are dismissed; its pages stay as tabs
+        close.onclick = () => {
+          const session = node.session;
+          if (!session) return;
+          cleared.add(session.id);
+          for (const task of session.tasks) vscode.postMessage({ type: 'dismiss', sessionId: session.id, taskId: task.id });
+          // The button goes away with its group: keep the keyboard focus nearby
+          const next = node.root.nextElementSibling?.querySelector('.ghead') ?? node.root.previousElementSibling?.querySelector('.ghead');
+          renderActivity();
+          (next?.isConnected ? next : $('groups')).focus();
+        };
+        head.onclick = () => {
+          const next = !node.open;
+          if (filterId()) { // The one chat shown starts expanded; do not overwrite the choice made among all
+            if (next) chatClosed.delete(g.id);
+            else chatClosed.add(g.id);
+            renderActivity();
+            return;
+          }
+          delete groupOpen[g.id]; // Re-insert, so the oldest choices are the ones forgotten
+          groupOpen[g.id] = next;
+          saveViewState();
+          renderActivity();
+        };
+        groupNodes.set(g.id, node);
+      }
+      const working = isWorking(g);
+      const ended = g.session !== undefined && !g.session.connected;
+      node.session = g.session;
+      node.close.hidden = !ended;
+      node.root.classList.toggle('ended', ended);
+      node.root.classList.toggle('waiting', !ended && ((g.session?.questions.length ?? 0) > 0 || g.act?.state === 'permission'));
+      const open = filterId() ? !chatClosed.has(g.id) : groupOpen[g.id] ?? (working || (g.session?.questions.length ?? 0) > 0);
+      const { parts, folder, title } = groupHead(g, now, working);
+      node.open = open;
+      node.head.replaceChildren(...parts);
+      node.head.setAttribute('aria-expanded', String(open));
+      node.root.classList.toggle('open', open);
+      node.root.classList.toggle('working', working && !ended);
+      node.body.hidden = !open;
+      if (!open) return node.root;
+      const { session, act } = g;
+      const own = session ? session.tasks.filter((x) => !isSubTask(x)) : [];
+      const subTasks = session && showSubagents ? session.tasks.filter(isSubTask) : [];
+      const children = [];
+      if (sessionWorking(session)) children.push(sayBox(session, title ? `${folder} / ${title}` : folder));
+      for (const task of own) children.push(taskNode(session, task));
+      if (act) children.push(renderActs(act, now));
+      const subs = act && showSubagents ? renderSubagents(act, now) : undefined;
+      if (subs || subTasks.length) {
+        const nested = el('div', 'nested');
+        if (subs) nested.append(subs);
+        for (const task of subTasks) nested.append(taskNode(session, task));
+        children.push(nested);
+      }
+      sync(node.body, children);
+      return node.root;
+    });
+    return { list, nodes: nodes.filter((_, i) => groupInView(list[i])) };
+  }
+
+  function renderActivity() {
+    const now = Date.now();
+    const { list, nodes } = renderGroups(now);
+    prune(sayBoxes, list.filter((g) => sessionWorking(g.session)).map((g) => g.session.id));
+    // Without hooks, no activity arrives. Show a visible way to start
+    sync($('groups'), registered && !hooksOn ? [...nodes, startPrompt] : nodes);
+    $('empty').hidden = nodes.length > 0 || !registered;
+    $('empty').textContent = filterId() && list.length
+      ? t('このチャットには、まだ表示するものがありません。', 'This chat has nothing to show yet.')
+      : t('Claude Code が作業を始めると、ここに進捗が表示されます。', 'Progress appears here when Claude Code starts working.');
+    renderChat();
+    const shownActs = list.map((g) => g.act).filter(Boolean);
+    const moving = shownActs.some((a) => a.state !== 'idle' || shownAgents(a, now).length > 0);
+    if (moving && !activityTimer) activityTimer = setInterval(renderActivity, 1000);
+    if (!moving && activityTimer) { clearInterval(activityTimer); activityTimer = undefined; }
+  }
+
+  /** The "..." menu: open in browser, save, view as text */
+  const pageMenu = (pane) => ({
+    type: 'pageMenu',
+    sessionId: pane.sessionId,
+    paneId: pane.id,
+    doc: wrap(pane.html),
+    background: getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').trim(),
+  });
+
+  // ---- Questions ----
+
+  function questionCard(session, question) {
+    const known = questionCards.get(question.id);
+    if (known) return known;
+    const card = el('section', 'question');
+    let sent = false;
+    const send = (answer) => {
+      sent = true;
+      for (const control of card.querySelectorAll('button, input')) control.disabled = true;
+      vscode.postMessage({ type: 'answer', sessionId: session.id, questionId: question.id, answer });
+    };
+    const head = el('div', 'head');
+    const close = closeButton();
+    close.title = t('答えずに閉じる', 'Close without answering');
+    close.setAttribute('aria-label', close.title);
+    close.onclick = () => send({ closed: true });
+    head.append(el('span', 'title ask', question.text), close);
+    card.append(head);
+
+    const boxes = [];
+    let page; // The answer the page filled in. The page alone cannot send it; it is sent when the user presses the button outside the page
+    const submit = (choices) => {
+      if (row.button.disabled) return;
+      const text = row.input.value.trim();
+      if (page !== undefined) send({ choices, text, page: JSON.parse(page) });
+      else if (text || choices.length) send({ choices, text });
+    };
+    if (question.options.length) {
+      const options = el('div', 'options');
+      for (const option of question.options) {
+        const text = el('span', '', option.label);
+        if (option.description) text.append(el('span', 'note', option.description));
+        const item = el(question.multiple ? 'label' : 'button', 'option');
+        if (question.multiple) {
+          const box = el('input');
+          box.type = 'checkbox';
+          box.value = option.label;
+          boxes.push(box);
+          item.append(box);
+        } else {
+          item.onclick = () => submit([option.label]);
+        }
+        item.append(text);
+        options.append(item);
+      }
+      card.append(options);
+    }
+    const proposal = el('div', 'proposal');
+    proposal.hidden = true;
+    const row = inputRow(question.options.length ? t('ほかの答え、補足', 'Other answer or comment') : t('答え', 'Answer'), t('送る', 'Send'), () => submit(boxes.filter((b) => b.checked).map((b) => b.value)));
+    card.append(proposal, row);
+    let timer;
+    const pageKey = questionTab(session, question); // The page that fills in the answer
+    card.propose = (value, restored = false) => {
+      let json;
+      try { json = JSON.stringify(value); } catch { /* Value that cannot be turned into JSON */ }
+      if (sent || json === undefined || json === page) return;
+      const tooLarge = json.length > MAX_PAGE_ANSWER;
+      page = tooLarge ? undefined : json;
+      // Keep the chosen answer even after closing and reopening (it does not reach Claude until sent)
+      if (page !== undefined && !restored && pageKey !== 'questions') saveState(pageKey, { answer: { question: question.id, json: page } });
+      proposal.replaceChildren(el('div', 'note', tooLarge ? t('ページの答えが大きすぎて、受け取れませんでした', 'The answer from the page is too large') : t('ページで選んだ答え（「送る」で Claude に届きます）', 'Answer from the page (press Send to give it to Claude)')));
+      if (!tooLarge) proposal.append(el('pre', '', typeof value === 'string' ? value : json.length < 100 ? json : JSON.stringify(value, null, 1)));
+      proposal.hidden = false;
+      row.scrollIntoView({ block: 'nearest' }); // Keep the Send button visible even in a short pane
+      // Sending is blocked right after a change, so the content cannot be swapped just before the click
+      row.button.disabled = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!sent) row.button.disabled = false; }, 400);
+    };
+    questionCards.set(question.id, card);
+    const saved = pageStates.get(pageKey)?.answer;
+    if (saved?.question === question.id) {
+      try { card.propose(JSON.parse(saved.json), true); } catch { /* Corrupt saved data */ }
+    }
+    return card;
+  }
+
+  /** The tab of the page the user answers while looking at. Without a page, the Questions tab. */
+  const questionTab = (session, question) => (session.panes.some((p) => p.id === question.paneId) ? `${session.id}/${question.paneId}` : 'questions');
+
+  // ---- HTML tabs ----
+
+  // ---- Colors (the setting claudeSidePanel.theme) ----
+
+  /** VS Code's Light Modern and Dark Modern colors, for the variables the pane and pages use most. Variables not listed keep VS Code's value */
+  const PALETTES = {
+    light: {
+      'foreground': '#3b3b3b', 'descriptionForeground': '#616161', 'errorForeground': '#f85149', 'icon-foreground': '#3b3b3b', 'focusBorder': '#005fb8', 'widget-shadow': 'rgba(0,0,0,.16)',
+      'editor-background': '#ffffff', 'editor-foreground': '#3b3b3b', 'editorWidget-background': '#f8f8f8', 'editorWidget-border': '#c8c8c8',
+      'editorHoverWidget-background': '#f8f8f8', 'editorHoverWidget-foreground': '#3b3b3b', 'editorHoverWidget-border': '#c8c8c8',
+      'editorWarning-foreground': '#bf8803', 'editorError-foreground': '#e51400', 'editorInfo-foreground': '#1a85ff',
+      'panel-border': '#e5e5e5', 'panelTitle-activeBorder': '#005fb8', 'sideBar-background': '#f8f8f8', 'sideBar-foreground': '#3b3b3b',
+      'editorGroupHeader-tabsBackground': '#f8f8f8', 'tab-activeBackground': '#ffffff', 'tab-activeForeground': '#3b3b3b', 'tab-inactiveForeground': '#868686',
+      'progressBar-background': '#005fb8', 'testing-iconPassed': '#388a34', 'testing-iconFailed': '#f14c4c', 'toolbar-hoverBackground': 'rgba(184,184,184,.31)',
+      'button-background': '#005fb8', 'button-foreground': '#ffffff', 'button-hoverBackground': '#0258a8', 'button-border': 'rgba(0,0,0,.1)',
+      'button-secondaryBackground': '#e5e5e5', 'button-secondaryForeground': '#3b3b3b', 'button-secondaryHoverBackground': '#cccccc',
+      'textLink-foreground': '#005fb8', 'textLink-activeForeground': '#005fb8', 'textCodeBlock-background': '#f8f8f8', 'textPreformat-foreground': '#3b3b3b',
+      'textBlockQuote-background': '#f8f8f8', 'textBlockQuote-border': '#e5e5e5', 'textSeparator-foreground': '#21212117',
+      'list-hoverBackground': '#f2f2f2', 'list-activeSelectionBackground': '#e8e8e8', 'list-activeSelectionForeground': '#000000',
+      'input-background': '#ffffff', 'input-foreground': '#3b3b3b', 'input-border': '#cecece', 'input-placeholderForeground': '#767676',
+      'dropdown-background': '#ffffff', 'dropdown-foreground': '#3b3b3b', 'dropdown-border': '#cecece',
+      'checkbox-background': '#f8f8f8', 'checkbox-foreground': '#3b3b3b', 'checkbox-border': '#cecece',
+      'badge-background': '#cccccc', 'badge-foreground': '#3b3b3b',
+      'scrollbarSlider-background': 'rgba(100,100,100,.4)', 'scrollbarSlider-hoverBackground': 'rgba(100,100,100,.7)', 'scrollbarSlider-activeBackground': 'rgba(0,0,0,.6)',
+      'charts-foreground': '#616161', 'charts-lines': 'rgba(97,97,97,.5)', 'charts-red': '#e51400', 'charts-blue': '#1a85ff', 'charts-yellow': '#bf8803',
+      'charts-orange': '#d18616', 'charts-green': '#388a34', 'charts-purple': '#652d90',
+    },
+    dark: {
+      'foreground': '#cccccc', 'descriptionForeground': '#9d9d9d', 'errorForeground': '#f85149', 'icon-foreground': '#cccccc', 'focusBorder': '#0078d4', 'widget-shadow': 'rgba(0,0,0,.36)',
+      'editor-background': '#1f1f1f', 'editor-foreground': '#cccccc', 'editorWidget-background': '#202020', 'editorWidget-border': '#313131',
+      'editorHoverWidget-background': '#202020', 'editorHoverWidget-foreground': '#cccccc', 'editorHoverWidget-border': '#454545',
+      'editorWarning-foreground': '#cca700', 'editorError-foreground': '#f14c4c', 'editorInfo-foreground': '#3794ff',
+      'panel-border': '#2b2b2b', 'panelTitle-activeBorder': '#0078d4', 'sideBar-background': '#181818', 'sideBar-foreground': '#cccccc',
+      'editorGroupHeader-tabsBackground': '#181818', 'tab-activeBackground': '#1f1f1f', 'tab-activeForeground': '#ffffff', 'tab-inactiveForeground': '#9d9d9d',
+      'progressBar-background': '#0078d4', 'testing-iconPassed': '#73c991', 'testing-iconFailed': '#f14c4c', 'toolbar-hoverBackground': 'rgba(90,93,94,.31)',
+      'button-background': '#0078d4', 'button-foreground': '#ffffff', 'button-hoverBackground': '#026ec1', 'button-border': 'rgba(255,255,255,.07)',
+      'button-secondaryBackground': '#313131', 'button-secondaryForeground': '#cccccc', 'button-secondaryHoverBackground': '#3c3c3c',
+      'textLink-foreground': '#4daafc', 'textLink-activeForeground': '#4daafc', 'textCodeBlock-background': '#2b2b2b', 'textPreformat-foreground': '#d0d0d0',
+      'textBlockQuote-background': '#2b2b2b', 'textBlockQuote-border': '#616161', 'textSeparator-foreground': '#ffffff2e',
+      'list-hoverBackground': '#2a2d2e', 'list-activeSelectionBackground': '#04395e', 'list-activeSelectionForeground': '#ffffff',
+      'input-background': '#313131', 'input-foreground': '#cccccc', 'input-border': '#3c3c3c', 'input-placeholderForeground': '#989898',
+      'dropdown-background': '#313131', 'dropdown-foreground': '#cccccc', 'dropdown-border': '#3c3c3c',
+      'checkbox-background': '#313131', 'checkbox-foreground': '#cccccc', 'checkbox-border': '#3c3c3c',
+      'badge-background': '#616161', 'badge-foreground': '#f8f8f8',
+      'scrollbarSlider-background': 'rgba(121,121,121,.4)', 'scrollbarSlider-hoverBackground': 'rgba(100,100,100,.7)', 'scrollbarSlider-activeBackground': 'rgba(191,191,191,.4)',
+      'charts-foreground': '#cccccc', 'charts-lines': 'rgba(204,204,204,.5)', 'charts-red': '#f14c4c', 'charts-blue': '#3794ff', 'charts-yellow': '#cca700',
+      'charts-orange': '#d18616', 'charts-green': '#89d185', 'charts-purple': '#b180d7',
+    },
+  };
+  // Softer light themes, easier on the eyes than white: the light palette with other surfaces. Each is [page, panel, hover, selected, border, code, text]
+  for (const [name, [page, panel, hover, selected, border, code, text]] of Object.entries({
+    paper: ['#f6f0e1', '#eee6d2', '#e9e0c9', '#e2d8bd', '#d6cbae', '#ede5d0', '#3d372b'],
+    gray: ['#e8e8e6', '#dfdfdd', '#d8d8d6', '#cfcfcd', '#c3c3c1', '#dededc', '#2f2f2f'],
+    green: ['#e7efe3', '#dce7d8', '#d4e1cf', '#c9d9c3', '#bbccb5', '#dbe6d6', '#2e382c'],
+  })) {
+    const surfaces = {
+      'editor-background': page, 'tab-activeBackground': page, 'input-background': page, 'dropdown-background': page,
+      'editorWidget-background': panel, 'editorHoverWidget-background': panel, 'sideBar-background': panel, 'editorGroupHeader-tabsBackground': panel, 'checkbox-background': panel,
+      'list-hoverBackground': hover, 'list-activeSelectionBackground': selected, 'button-secondaryBackground': selected, 'button-secondaryHoverBackground': border, 'badge-background': border,
+      'panel-border': border, 'editorWidget-border': border, 'editorHoverWidget-border': border, 'input-border': border, 'dropdown-border': border, 'checkbox-border': border, 'textBlockQuote-border': border,
+      'textCodeBlock-background': code, 'textBlockQuote-background': code,
+      'foreground': text, 'editor-foreground': text, 'sideBar-foreground': text, 'input-foreground': text, 'dropdown-foreground': text, 'tab-activeForeground': text,
+      'descriptionForeground': '#55555a', 'charts-foreground': '#55555a', 'tab-inactiveForeground': '#4f4f54', 'input-placeholderForeground': '#4f4f54',
+      'textLink-foreground': '#0050a0', 'textLink-activeForeground': '#0050a0',
+      // Status colors dark enough to read on these surfaces
+      'errorForeground': '#b3261e', 'editorError-foreground': '#b3261e', 'editorWarning-foreground': '#8a5a00', 'testing-iconPassed': '#2a6b27',
+    };
+    PALETTES[name] = { ...PALETTES.light, ...surfaces };
+  }
+  // Colors that follow another one in every palette; left to VS Code they would stay white, or dark, on a forced page
+  for (const palette of Object.values(PALETTES)) {
+    for (const [name, from] of Object.entries({
+      'sideBarSectionHeader-background': 'sideBar-background', 'panel-background': 'editorWidget-background', 'menu-background': 'editorWidget-background',
+      'notifications-background': 'editorWidget-background', 'quickInput-background': 'editorWidget-background', 'editorSuggestWidget-background': 'editorWidget-background',
+      'list-inactiveSelectionBackground': 'list-hoverBackground', 'textPreformat-background': 'textCodeBlock-background',
+    })) palette[name] = palette[from];
+  }
+  let themeChoice = vscode.getState()?.theme ?? 'auto'; // Until the extension says, the last one, so a forced pane does not flash in VS Code's colors
+  /** The palette when the setting asks for colors other than VS Code's, otherwise undefined */
+  function forcedTheme() {
+    if (!Object.hasOwn(PALETTES, themeChoice)) return undefined;
+    const cls = document.body.classList;
+    if (cls.contains('vscode-high-contrast')) return undefined; // High contrast themes are kept for accessibility
+    if (themeChoice !== 'light' && themeChoice !== 'dark') return themeChoice; // A soft theme is never VS Code's own
+    const vscodeDark = cls.contains('vscode-dark');
+    return (themeChoice === 'dark') === vscodeDark ? undefined : themeChoice;
+  }
+  /** The declarations that replace VS Code's colors, or '' */
+  function forcedCss() {
+    const theme = forcedTheme();
+    if (!theme) return '';
+    return Object.entries(PALETTES[theme]).map(([name, value]) => `--vscode-${name}:${value}`).join(';') + `;color-scheme:${theme === 'dark' ? 'dark' : 'light'}`;
+  }
+  const forcedStyle = document.createElement('style');
+  document.head.append(forcedStyle);
+  /** Applies the forced colors here and sends the colors to every page */
+  function applyTheme() {
+    const css = forcedCss();
+    // VS Code puts its colors in the style attribute of html, so only !important wins over them
+    forcedStyle.textContent = css ? `html{${css.replace(/;/g, ' !important;')} !important;background:var(--vscode-editor-background) !important}body{background:var(--vscode-editor-background) !important}` : '';
+    const message = { __theme: themeCss() };
+    for (const { iframe } of frames.values()) iframe.contentWindow?.postMessage(message, '*');
+  }
+  /** VS Code's colors, then the forced ones (later declarations win) */
+  const themeCss = () => {
+    const css = forcedCss();
+    // A forced page is painted too: left clear, it would show whatever lies behind
+    return `:root{${document.documentElement.style.cssText}${css ? `;${css};background:var(--vscode-editor-background)` : ''}}`;
+  };
+
+  /** Runs inside the page before any other script. The only things it can ask of the outside are filling in an answer and opening a link. */
+  function pageScript(saved) {
+    // Block network paths the CSP does not stop. Nested frames bring a fresh RTCPeerConnection, so remove them as soon as they appear.
+    // The page can overwrite built-in functions, so keep the ones used here beforehand and call them only through apply
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name];
+    const { apply, getOwnPropertyDescriptor } = Reflect;
+    const getter = (proto, name) => getOwnPropertyDescriptor(proto, name).get;
+    const { matches, querySelectorAll, remove, attachShadow } = Element.prototype;
+    const { createElement, querySelectorAll: queryDocument } = Document.prototype;
+    const { observe } = MutationObserver.prototype;
+    const Observer = MutationObserver;
+    const addedNodes = getter(MutationRecord.prototype, 'addedNodes');
+    const nodeType = getter(Node.prototype, 'nodeType');
+    const localName = getter(Element.prototype, 'localName');
+    const length = getter(NodeList.prototype, 'length');
+    const BANNED = 'iframe,frame,fencedframe,object,embed,link';
+    const clean = (records) => {
+      for (let r = 0; r < records.length; r++) {
+        const nodes = apply(addedNodes, records[r], []);
+        for (let i = 0; i < apply(length, nodes, []); i++) {
+          const node = nodes[i];
+          if (apply(nodeType, node, []) !== 1) continue;
+          if (apply(matches, node, [BANNED])) {
+            apply(remove, node, []);
+            continue;
+          }
+          const inside = apply(querySelectorAll, node, [BANNED]);
+          for (let n = 0; n < apply(length, inside, []); n++) apply(remove, inside[n], []);
+        }
+      }
+    };
+    // Drop __proto__ from option objects so writes to Object.prototype cannot affect them
+    const WATCH = { __proto__: null, childList: true, subtree: true };
+    const guard = (root) => { apply(observe, new Observer(clean), [root, WATCH]); };
+    guard(document);
+    Element.prototype.attachShadow = function (init) {
+      // Do not pass clonable. A cloned shadow root does not go through here
+      const root = apply(attachShadow, this, [{ __proto__: null, mode: init.mode, delegatesFocus: init.delegatesFocus, slotAssignment: init.slotAssignment }]);
+      guard(root);
+      return root;
+    };
+    // A link connects the moment it enters the document, so removing it afterwards is too late
+    for (const name of ['createElement', 'createElementNS']) {
+      const create = Document.prototype[name];
+      Document.prototype[name] = function (...args) {
+        const node = apply(create, this, args);
+        const tag = apply(localName, node, []);
+        // A frame would give the page a second realm whose own createElement is not wrapped here
+        return /^(link|iframe|frame|fencedframe|object|embed)$/.test(tag) ? apply(createElement, this, ['x-' + tag]) : node;
+      };
+    }
+    // A document built outside the HTML parser can hold a link too, and adopting the link into this page connects it
+    const createDocument = DOMImplementation.prototype.createDocument;
+    DOMImplementation.prototype.createDocument = function (ns, qualified, ...rest) {
+      if (/(^|:)link$/i.test(String(qualified))) qualified = 'x-link';
+      return apply(createDocument, this, [ns, qualified, ...rest]);
+    };
+    delete window.XSLTProcessor; // Its output is built outside the HTML parser as well
+    // The same for markup a page script parses at run time: rewrite a <link> before it becomes an element (preconnect starts at once)
+    const noLink = (html) => String(html).replace(/<(link|iframe|frame|fencedframe|object|embed)(?=[\s\/>])/gi, '<x-$1');
+    for (const owner of [Element.prototype, ShadowRoot.prototype]) {
+      for (const name of ['innerHTML', 'outerHTML']) {
+        const d = Object.getOwnPropertyDescriptor(owner, name);
+        if (d && d.set) Object.defineProperty(owner, name, { ...d, set(html) { apply(d.set, this, [noLink(html)]); } });
+      }
+    }
+    for (const [owner, name, at] of [[Element.prototype, 'insertAdjacentHTML', 1], [Range.prototype, 'createContextualFragment', 0], [DOMParser.prototype, 'parseFromString', 0]]) {
+      const original = owner[name];
+      owner[name] = function (...args) {
+        if (typeof args[at] === 'string') args[at] = noLink(args[at]);
+        const result = apply(original, this, args);
+        if (name === 'parseFromString') {
+          // XML types accept a prefixed name (h:link) that the text rewrite above does not see
+          const found = apply(queryDocument, result, [BANNED]);
+          for (let i = 0; i < apply(length, found, []); i++) apply(remove, found[i], []);
+        }
+        return result;
+      };
+    }
+    // Do not allow anything that can create a shadow root from an HTML string (setHTMLUnsafe and the like)
+    for (const owner of [Node.prototype, Element.prototype, DocumentFragment.prototype, ShadowRoot.prototype, Document.prototype, Document]) {
+      for (const name of Object.getOwnPropertyNames(owner)) if (/Unsafe$/.test(name)) delete owner[name];
+    }
+    // document.write is the same, so join what was written and render it with innerHTML (innerHTML does not create shadow roots)
+    let writer, written, box;
+    Document.prototype.write = function (...texts) {
+      const script = document.currentScript;
+      if (!script) return; // document.write after loading only wipes the whole page, so ignore it
+      if (script !== writer) {
+        writer = script;
+        written = '';
+        box = document.createElement('x-write');
+        box.style.display = 'contents';
+        script.before(box);
+      }
+      written += texts.join('');
+      box.innerHTML = written;
+    };
+    Document.prototype.writeln = function (...texts) { this.write(...texts, '\n'); };
+
+    addEventListener('message', (e) => {
+      if (e.source !== parent || !e.data || !e.data.__theme) return;
+      document.getElementById('__theme').textContent = e.data.__theme;
+      dispatchEvent(new Event('side-panel-theme')); // Redraw diagrams and charts
+    });
+    // getState and setState hold a value that survives closing and reopening. It is only saved on this computer, never sent to Claude
+    let data = saved ? saved.data : undefined;
+    window.claudeSidePanel = {
+      answer: (value) => parent.postMessage({ __sidePanel: 'answer', value }, '*'),
+      getState: () => (data === undefined ? undefined : JSON.parse(data)),
+      setState: (value) => {
+        const json = JSON.stringify(value);
+        if (json === undefined || json === data) return;
+        data = json;
+        parent.postMessage({ __sidePanel: 'state', data }, '*');
+      },
+    };
+    const linkOf = (e) => e.target.closest && e.target.closest('a');
+    const hrefOf = (link) => link && (link.getAttribute('href') ?? link.getAttributeNS('http://www.w3.org/1999/xlink', 'href')); // The old SVG form. Mermaid uses it too
+    const isScript = (href) => /^\s*javascript:/i.test(href); // A link used as a button. Leave it to the page
+    function follow(href) {
+      if (href[0] !== '#') {
+        parent.postMessage({ __sidePanel: 'open', href }, '*');
+        return;
+      }
+      let id = href.slice(1); // In srcdoc, even in-page links do not work as they are
+      try { id = decodeURIComponent(id); } catch { /* Search for it as is */ }
+      const target = id && (document.getElementById(id) || document.getElementsByName(id)[0]);
+      if (target) target.scrollIntoView();
+      else if (!id || id === 'top') scrollTo(0, 0);
+    }
+    addEventListener('click', (e) => {
+      const href = hrefOf(linkOf(e));
+      if (!href || e.defaultPrevented || isScript(href)) return;
+      e.preventDefault();
+      follow(href);
+    });
+    // A click the page stopped along the way never reaches the top. Letting it navigate would make the page disappear.
+    // Setting target to _blank for the duration of the click makes the sandbox block the navigation
+    addEventListener('click', (e) => {
+      const href = hrefOf(linkOf(e));
+      if (!href || isScript(href)) return;
+      const link = linkOf(e);
+      const target = link.getAttribute('target');
+      link.setAttribute('target', '_blank');
+      let reached = false;
+      const mark = () => { reached = true; };
+      addEventListener('click', mark, { once: true });
+      setTimeout(() => {
+        removeEventListener('click', mark);
+        if (target === null) link.removeAttribute('target');
+        else link.setAttribute('target', target);
+        if (!reached && !e.defaultPrevented) follow(href);
+      });
+    }, true);
+
+    // Report that the page is being used (the pane does not see these events), at most once a second
+    let used = 0;
+    for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) {
+      addEventListener(type, (e) => {
+        if (!e.isTrusted || Date.now() - used < 1000) return;
+        used = Date.now();
+        parent.postMessage({ __sidePanel: 'touch' }, '*');
+      }, { capture: true, passive: true });
+    }
+
+    // Report typing so tabs are not switched in the middle of it
+    const TEXT = 'textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button],[type=submit])';
+    addEventListener('input', (e) => {
+      if (e.target.matches && (e.target.matches(TEXT) || e.target.isContentEditable)) parent.postMessage({ __sidePanel: 'typing', on: true }, '*');
+    }, true);
+    addEventListener('focusout', (e) => {
+      const to = e.relatedTarget; // Tab from one field to the next is still typing
+      if (to && to.matches && (to.matches(TEXT) || to.isContentEditable)) return;
+      parent.postMessage({ __sidePanel: 'typing', on: false }, '*');
+    }, true);
+
+    // Remember input field values and restore them on reopening. Fields are identified by id or by their order in the page
+    const FIELDS = 'input:not([type=button],[type=submit],[type=reset],[type=image],[type=file],[type=hidden],[type=password]),select,textarea';
+    const fieldList = () => Array.from(document.querySelectorAll(FIELDS));
+    const fieldKey = (node, i) => (node.id ? `#${node.id}` : String(i));
+    const isCheck = (node) => node.type === 'checkbox' || node.type === 'radio';
+    const valueOf = (node) => (isCheck(node) ? node.checked : node.localName === 'select' ? Array.from(node.options, (o) => o.selected) : node.value);
+    let pending = null;
+    try { pending = saved && saved.fields ? JSON.parse(saved.fields) : null; } catch { /* Corrupt saved data */ }
+    let recorded = saved && saved.fields;
+    let restoring = false;
+    const restore = () => {
+      if (!pending) return;
+      restoring = true;
+      try {
+        fieldList().forEach((node, i) => {
+          const key = fieldKey(node, i);
+          const entry = pending[key];
+          if (!entry || entry[0] !== node.type) return;
+          delete pending[key];
+          const value = entry[1];
+          if (JSON.stringify(valueOf(node)) === JSON.stringify(value)) return;
+          if (isCheck(node)) node.checked = value === true;
+          else if (Array.isArray(value)) Array.from(node.options).forEach((o, j) => { o.selected = value[j] === true; });
+          else node.value = String(value);
+          if (node.type === 'radio' && !node.checked) return; // Do not notify for the unchecked one (the checked one notifies)
+          node.dispatchEvent(new Event('input', { bubbles: true }));
+          node.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      } finally {
+        restoring = false;
+      }
+    };
+    // Restore after the page's scripts have created the fields and attached their listeners (after the page's handlers for the same event).
+    // Fields created after loading are given up on here
+    addEventListener('DOMContentLoaded', () => setTimeout(restore));
+    addEventListener('load', () => setTimeout(() => { restore(); pending = null; }));
+    const record = () => {
+      if (restoring) return;
+      const fields = {};
+      fieldList().forEach((node, i) => { fields[fieldKey(node, i)] = [node.type, valueOf(node)]; });
+      const json = JSON.stringify(fields);
+      if (json === recorded) return;
+      recorded = json;
+      parent.postMessage({ __sidePanel: 'state', fields: json }, '*');
+    };
+    addEventListener('input', record, true);
+    addEventListener('change', record, true);
+    // Some buttons, like "select all", change values through scripts
+    addEventListener('click', () => setTimeout(record), true);
+  }
+
+  /** Tells which page HTML an input state belongs to. It only makes a short string; it does not protect any secret */
+  function hashOf(html) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < html.length; i++) {
+      const c = html.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `${html.length}:${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
+  }
+
+  /** The input state for the current page HTML. Old state from a replaced page is not used */
+  function stateOf(key) {
+    const frame = frames.get(key);
+    const state = pageStates.get(key);
+    return frame && state?.hash === frame.hash ? state : undefined;
+  }
+
+  /** Change the input state and have the extension save it */
+  function saveState(key, change) {
+    const frame = frames.get(key);
+    if (!frame) return;
+    const state = { ...(stateOf(key) ?? { hash: frame.hash }), ...change, at: Date.now() };
+    if (JSON.stringify(state).length > MAX_STATE_SIZE) return;
+    pageStates.set(key, state);
+    vscode.postMessage({ type: 'pageState', key, state });
+  }
+
+  function onPageMessage(key, data) {
+    if (data?.__sidePanel === 'touch') {
+      if (key === active || key === sideKey) touch(); // A hidden page cannot keep the pane "in use"
+      return;
+    }
+    if (data?.__sidePanel === 'typing') {
+      if (data.on === true) typingIn = key;
+      else if (typingIn === key) typingIn = undefined;
+      return;
+    }
+    // Input state only saves this page's own data, so accept it even from a hidden page
+    if (data?.__sidePanel === 'state') {
+      const change = {};
+      if (typeof data.fields === 'string') change.fields = data.fields;
+      if (typeof data.data === 'string') change.data = data.data;
+      if (Object.keys(change).length) saveState(key, change);
+      return;
+    }
+    // So a page cannot fill in answers or open things on its own, accept only from the visible page, right after a user action
+    if ((key !== active && key !== sideKey) || !navigator.userActivation?.isActive) return;
+    if (data?.__sidePanel === 'open' && typeof data.href === 'string') {
+      vscode.postMessage({ type: 'openLink', href: data.href.slice(0, 2000), beside: true });
+    } else if (data?.__sidePanel === 'answer' && data.value !== undefined) {
+      for (const session of sessions) {
+        const question = session.questions.find((q) => questionTab(session, q) === key);
+        if (question) return questionCard(session, question).propose(data.value);
+      }
+    }
+  }
+
+  function wrap(html, state) {
+    // It goes inside a script, so do not write < (inside JSON strings, replacing it with the u003c escape keeps the meaning)
+    const saved = state ? JSON.stringify({ fields: state.fields, data: state.data }).replace(/</g, '\\u003c') : 'null';
+    // Placed first, so the page's own CSS always takes precedence
+    const base = `<!DOCTYPE html><meta charset="UTF-8"><meta http-equiv="x-dns-prefetch-control" content="off"><style id="__theme">${themeCss()}</style>
+<style>body{margin:0;padding:12px 16px;color:var(--vscode-foreground);font:var(--vscode-font-size,13px)/1.5 var(--vscode-font-family,sans-serif)}a{color:var(--vscode-textLink-foreground)}button{font:inherit;padding:4px 12px;border:0;border-radius:2px;cursor:pointer;color:var(--vscode-button-foreground);background:var(--vscode-button-background)}</style>
+<script>(${pageScript})(${saved})<\/script>`;
+    // A link element can connect to its target the moment it is parsed (preconnect). Replace it with an empty element allowed in head, without changing the page structure.
+    // pageScript() cannot see inside a closed shadow root
+    const body = html.replace(/^\s*<!doctype[^>]*>/i, '').replace(/<link(?=[\s/>])/gi, '<meta data-x-link').replace(/shadowrootmode/gi, 'x-$&');
+    return base + partScripts(html) + body;
+  }
+
+  // Parts for diagrams and charts. Injected only into pages that use them. If not loaded yet, request them from the extension and draw once they are all here
+  const PARTS = { charts: /<claude-chart[\s>]/i, mermaid: /class\s*=\s*["']?[^"'>]*\bmermaid\b/i };
+  const parts = {};
+  const neededParts = (html) => Object.keys(PARTS).filter((name) => PARTS[name].test(html));
+
+  function partScripts(html) {
+    // Text that looks like an end tag or the start of a comment would break where the script element ends
+    const script = (source) => `<script>${source.replace(/<(?=\/script|!--)/gi, '<\\')}<\/script>`;
+    return neededParts(html).filter((name) => parts[name]).map((name) => script(parts[name]) + (name === 'mermaid' ? script(`(${startMermaid})()`) : '')).join('');
+  }
+
+  /** Runs inside the page. Draws diagrams to match the theme's brightness. */
+  function startMermaid() {
+    const isDark = () => {
+      const channels = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-background').match(/[0-9a-f]{2}/gi);
+      return !channels || channels.slice(0, 3).reduce((a, c) => a + parseInt(c, 16), 0) < 384;
+    };
+    const sources = new Map(); // diagram element -> original source
+    const failure = document.createElement('pre');
+    let drawn; // The background the diagrams were drawn for
+    async function draw() {
+      const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--vscode-${name}`).trim();
+      const bg = color('editor-background');
+      if (bg === drawn) return;
+      drawn = bg;
+      const dark = isDark();
+      // Mermaid's own light colors are near white: on a tinted page, take the page's colors instead
+      const tinted = !dark && /^#[0-9a-f]{6}$/i.test(bg) && bg.toLowerCase() !== '#ffffff';
+      const box = color('editorWidget-background');
+      const border = color('editorWidget-border');
+      const text = color('foreground');
+      failure.remove();
+      mermaid.initialize({
+        startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : tinted ? 'base' : 'default',
+        themeVariables: dark ? { edgeLabelBackground: '#1e1e1e' } : tinted ? {
+          background: bg, primaryColor: box, mainBkg: box, actorBkg: box, secondaryColor: box, tertiaryColor: bg, primaryTextColor: text, textColor: text,
+          primaryBorderColor: border, lineColor: color('descriptionForeground'), noteBkgColor: box, noteTextColor: text, noteBorderColor: border,
+          clusterBkg: bg, clusterBorder: border, edgeLabelBackground: bg,
+        } : undefined,
+      });
+      for (const node of document.querySelectorAll('.mermaid')) {
+        if (!sources.has(node)) sources.set(node, node.innerHTML);
+        else node.innerHTML = sources.get(node);
+        node.removeAttribute('data-processed');
+      }
+      try {
+        await mermaid.run({ querySelector: '.mermaid' });
+      } catch (e) {
+        failure.textContent = `Mermaid: ${e.message || e}`;
+        document.body.append(failure);
+      }
+    }
+    // Text size cannot be measured inside a hidden tab, so draw once it is visible
+    const shown = new Promise((resolve) => {
+      const check = () => { if (innerWidth > 0 && document.readyState !== 'loading') resolve(); };
+      addEventListener('DOMContentLoaded', check);
+      addEventListener('resize', check);
+    });
+    let drawing = shown.then(draw);
+    addEventListener('side-panel-theme', () => { drawing = drawing.then(draw); });
+  }
+
+  function load(frame) {
+    if (neededParts(frame.html).every((name) => parts[name])) frame.iframe.srcdoc = wrap(frame.html, stateOf(frame.key));
+    if (frames.get(typingIn) === frame) typingIn = undefined;
+  }
+
+  function syncFrames(panes) {
+    const keys = new Set(panes.map((p) => p.key));
+    for (const [key, frame] of frames) {
+      if (!keys.has(key)) { frame.iframe.remove(); frames.delete(key); }
+    }
+    for (const pane of panes) {
+      let frame = frames.get(pane.key);
+      if (!frame) {
+        const iframe = document.createElement('iframe');
+        iframe.setAttribute('sandbox', 'allow-scripts');
+        frame = { key: pane.key, iframe, html: undefined, hash: undefined };
+        frames.set(pane.key, frame);
+        $('frames').append(iframe);
+      }
+      frame.iframe.title = pane.title;
+      for (const part of neededParts(pane.html)) {
+        if (part in parts) continue;
+        parts[part] = '';
+        vscode.postMessage({ type: 'needPart', part });
+      }
+      if (frame.html !== pane.html) { frame.html = pane.html; frame.hash = hashOf(pane.html); load(frame); }
+    }
+  }
+
+  // VS Code changes the colors (style of html) and the theme kind (class of body) when its color theme changes
+  new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+  new MutationObserver(applyTheme).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  applyTheme(); // The theme remembered from last time
+  const takeTheme = (theme) => {
+    if (typeof theme !== 'string' || theme === themeChoice) return;
+    themeChoice = theme;
+    applyTheme();
+    if (!solo) saveViewState();
+  };
+
+  // ---- Whole pane ----
+
+  function tab(key, title, pane) {
+    let root = tabNodes.get(key);
+    if (!root) {
+      root = el('div', 'tab');
+      const button = el('button');
+      button.onclick = () => {
+        closeList();
+        if (key === sideKey) return dock(key, 'middle');
+        active = key;
+        render();
+        saveViewState();
+      };
+      root.append(button);
+      if (pane) {
+        root.append(
+          iconButton('open-one', 'one', '', () => ({ type: 'openInEditor', sessionId: pane.sessionId, paneId: pane.id })),
+          iconButton('more', 'more', t('ブラウザーで開く、書き出すなど', 'Open in browser, save and more'), () => pageMenu(root.pane)),
+          closeButton({ type: 'dismiss', sessionId: pane.sessionId, paneId: pane.id }),
+        );
+        // Dragging the tab out of the pane and dropping it elsewhere opens the page in its own editor beside the pane
+        dragOut(root, key, () => root.pane && vscode.postMessage({ type: 'openInEditor', sessionId: root.pane.sessionId, paneId: root.pane.id, beside: true }),
+          () => outText(root.pane?.title ?? '', key === sideKey ? 'docked' : 'page'));
+      } else {
+        root.draggable = true; // Not out of the pane, only to one of its edges
+        root.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('application/x-side-panel-tab', key);
+          e.dataTransfer.effectAllowed = 'move';
+          root.classList.add('dragging');
+        });
+        root.addEventListener('dragend', () => root.classList.remove('dragging'));
+      }
+      dockable(root, key);
+      tabNodes.set(key, root);
+    }
+    root.pane = pane;
+    const isActive = key === active;
+    const isUnseen = hasNews(key);
+    const [button, one, more] = root.children;
+    if (button.textContent !== title) button.textContent = title;
+    button.title = isUnseen ? t('更新があります', 'Updated') : '';
+    button.setAttribute('aria-label', isUnseen ? t(`${title}（更新あり）`, `${title} (updated)`) : title);
+    if (isActive) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+    const closeOne = root.children[3]; // Each close button names its page, so a screen reader does not hear the same name five times
+    if (closeOne && closeOne.classList.contains('close')) {
+      closeOne.title = t(`閉じる: ${title}`, `Close: ${title}`);
+      closeOne.setAttribute('aria-label', closeOne.title);
+    }
+    if (pane) {
+      one.title = t(`「${title}」だけをエディターで開く`, `Open "${title}" in the editor`);
+      one.setAttribute('aria-label', one.title);
+      more.hidden = !isActive && key !== sideKey; // A docked page keeps its menu
+    }
+    root.classList.toggle('active', isActive);
+    root.classList.toggle('unseen', isUnseen);
+    for (const side of SIDES) root.classList.toggle(side, key === sideKey && split.side === side);
+    root.classList.toggle('docked', key === sideKey);
+    root.classList.toggle('past-tab', key === 'history');
+    if (key === sideKey) {
+      button.title = t('分割して表示中 — クリックで元に戻す', 'Shown beside — click to put it back');
+      button.setAttribute('aria-label', t(`${title}（分割して表示中、押すと元に戻す）`, `${title} (shown beside; press to put it back)`));
+    }
+    return root;
+  }
+
+  function taskNode(session, task) {
+    const key = `${session.id}/${task.id}`;
+    const json = JSON.stringify([task, session.connected]);
+    const known = taskNodes.get(key);
+    if (known?.json === json) return known.node;
+    const node = renderTask(session, task);
+    taskNodes.set(key, { json, node });
+    return node;
+  }
+
+  function exists(key) {
+    if (key === 'progress') return true;
+    if (key === 'history') return hasHistory();
+    return shownSessions().some((s) => s.panes.some((p) => `${s.id}/${p.id}` === key));
+  }
+
+  /** Tell the extension what is in view: the tab in front and the docked one. Only render calls it, once what is shown is settled */
+  function opened() {
+    tellFilter(); // First, so what counts as seen matches what is shown
+    if (settingsOpen) { // What is behind the settings screen is not seen
+      reported = { tab: active, also: sideKey, filter: filterId(), split: locked ? JSON.stringify(split ?? null) : undefined };
+      return vscode.postMessage({ type: 'active', tab: 'settings' });
+    }
+    clearSeen(active);
+    clearSeen(sideKey);
+    reported = { tab: active, also: sideKey, filter: filterId(), split: locked ? JSON.stringify(split ?? null) : undefined };
+    // A view of one chat's own also reports the chat's tabs, which go back to the pane with the chat when it is closed
+    vscode.postMessage({ type: 'active', tab: active, also: sideKey, ...(locked ? { view: { active, split } } : {}) });
+  }
+
+  // ---- History: what was shown, also after it is gone from the pane ----
+
+  let past = { entries: [], chats: {} };
+  const pastNodes = new Map(); // entry id -> { json, node }. Kept, so what was folded open stays open
+  const pastHeads = new Map(); // chat -> section
+  const hasHistory = () => !solo && past.entries.length > 0;
+
+  function pastTime(at) {
+    const d = new Date(at);
+    const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return d.toDateString() === new Date().toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+  }
+
+  function answerText(entry) {
+    const a = entry.answer;
+    if (!a) return entry.live ? t('回答待ち', 'Waiting') : t('回答なし', 'No answer');
+    if (a.closed) return t('閉じた', 'Closed');
+    return [a.choices?.join(t('、', ', ')), a.text, a.page ? t('ページ内で回答', 'Answered in the page') : ''].filter(Boolean).join(' / ') || t('回答済み', 'Answered');
+  }
+
+  /** The row of an entry: what it is, its title, a note on the side, and when. With body, the row folds it open */
+  function pastNode(entry) {
+    const { at, ...rest } = entry;
+    const json = JSON.stringify([rest, pastTime(at)]);
+    const known = pastNodes.get(entry.id);
+    if (known?.json === json) return known.node;
+    const task = entry.task;
+    const kind = entry.kind === 'page' ? ['▤', t('ページ', 'Page')]
+      : entry.kind === 'question' ? ['?', t('質問', 'Question')]
+      : entry.kind === 'note' ? ['✉', t('メッセージ', 'Message')]
+      : [{ done: '✔', failed: '✖' }[task?.state] ?? '◐', t('進捗', 'Progress')];
+    const row = el(entry.kind === 'page' ? 'div' : 'summary', 'past-row');
+    const icon = el('span', 'past-kind', kind[0]);
+    icon.title = kind[1];
+    icon.setAttribute('aria-label', kind[1]);
+    icon.setAttribute('role', 'img');
+    const title = el('span', 'past-title', entry.title.split('\n')[0]);
+    title.title = entry.title;
+    row.append(icon, title);
+    if (entry.kind === 'task' && task) row.append(el('span', 'past-side', `${task.done}/${task.total}`));
+    if (entry.kind === 'question') row.append(el('span', 'past-side', `→ ${answerText(entry)}`));
+    if (entry.live && entry.kind !== 'question') row.append(el('span', 'past-live', t('表示中', 'Shown')));
+    row.append(el('span', 'past-side', pastTime(at)));
+    let node;
+    if (entry.kind === 'page') {
+      const open = el('button', 'past-open', t('開く', 'Open'));
+      open.setAttribute('aria-label', t(`「${entry.title}」を開く`, `Open "${entry.title}"`));
+      open.onclick = () => vscode.postMessage({ type: 'openHistory', id: entry.id });
+      const file = el('button', 'past-open', t('ファイル', 'File'));
+      file.title = t('保存してあるファイルの場所を開く', 'Show the saved file in its folder');
+      file.setAttribute('aria-label', t(`「${entry.title}」のファイルの場所を開く`, `Show the file of "${entry.title}"`));
+      file.onclick = () => vscode.postMessage({ type: 'historyFile', id: entry.id });
+      row.append(open, file);
+      node = el('div', 'past');
+      node.append(row);
+    } else {
+      node = el('details', 'past');
+      node.open = known?.node.open ?? false;
+      const lines = entry.kind === 'task'
+        ? [...(task?.steps ?? []).map((s, i) => `${i < task.done ? '✔' : '・'} ${s}`), task?.note].filter(Boolean)
+        : entry.kind === 'question' ? [entry.title, `→ ${answerText(entry)}`] : [entry.title];
+      node.append(row, el('div', 'past-body', lines.join('\n') || t('手順の記録はありません', 'No steps were recorded')));
+    }
+    if (!entry.live || (entry.kind === 'task' && task && task.state !== 'running')) row.append(deleteButton(entry));
+    pastNodes.set(entry.id, { json, node });
+    return node;
+  }
+
+  /** Deleting cannot be undone, so the first press only asks */
+  function deleteButton(entry) {
+    const button = el('button', 'past-open past-del', t('削除', 'Delete'));
+    // Both steps in the label: it is what a screen reader says instead of the text
+    const label = (sure) => button.setAttribute('aria-label', sure
+      ? t(`本当に「${entry.title}」を削除しますか？もう一度押すと削除します`, `Really delete "${entry.title}"? Press again to delete`)
+      : t(`「${entry.title}」を履歴から削除`, `Delete "${entry.title}" from the history`));
+    label(false);
+    const reset = () => {
+      label(false);
+      button.classList.remove('sure');
+      button.textContent = t('削除', 'Delete');
+    };
+    button.onclick = (e) => {
+      e.preventDefault(); // In a summary: not fold the row open
+      if (button.classList.contains('sure')) return vscode.postMessage({ type: 'deleteHistory', id: entry.id });
+      button.classList.add('sure');
+      button.textContent = t('本当に削除', 'Really delete');
+      label(true);
+    };
+    button.onblur = reset;
+    button.onmouseleave = reset;
+    return button;
+  }
+
+  let pastFilter = ['task', 'other'].includes(vscode.getState()?.pastFilter) ? vscode.getState().pastFilter : 'all';
+  const filterBar = el('div', 'past-filter');
+  filterBar.setAttribute('role', 'group');
+  filterBar.setAttribute('aria-label', t('表示する種類', 'What to show'));
+  for (const [value, label] of [['all', t('すべて', 'All')], ['task', t('進捗', 'Progress')], ['other', t('進捗以外', 'Other')]]) {
+    const button = el('button', '', label);
+    button.dataset.filter = value;
+    button.onclick = () => {
+      pastFilter = value;
+      renderHistory();
+      saveViewState();
+    };
+    filterBar.append(button);
+  }
+  const pastNone = el('p', 'past-none', t('この種類の履歴はまだありません', 'Nothing of this kind yet'));
+
+  const indexLink = el('button', 'past-file', t('記録ファイル（history.json）を開く', 'Open the record file (history.json)'));
+  indexLink.onclick = () => vscode.postMessage({ type: 'historyFile' });
+
+  /** Grouped by chat: the chat shown in the pane first, then the one with the newest entry (the entries come newest first) */
+  function renderHistory() {
+    const groups = new Map();
+    for (const button of filterBar.children) button.setAttribute('aria-pressed', String(button.dataset.filter === pastFilter));
+    for (const entry of past.entries) {
+      if (pastFilter !== 'all' && (entry.kind === 'task') !== (pastFilter === 'task')) continue;
+      const key = entry.chat ?? '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(entry);
+    }
+    prune(pastNodes, past.entries.map((e) => e.id));
+    prune(pastHeads, [...groups.keys()]);
+    const shown = filterId();
+    sync($('history'), [filterBar, ...(groups.size ? [] : [pastNone]), indexLink, ...[...groups].sort(([a], [b]) => (b === shown) - (a === shown)).map(([key, entries]) => {
+      let section = pastHeads.get(key);
+      if (!section) {
+        section = el('section');
+        section.append(el('h3'));
+        pastHeads.set(key, section);
+      }
+      const name = past.chats[key] ?? (key ? t(`チャット ${key.slice(0, 8)}`, `Chat ${key.slice(0, 8)}`) : t('チャット不明（以前に保存したページなど）', 'Unknown chat (pages saved earlier, for example)'));
+      if (section.firstChild.textContent !== name) section.firstChild.textContent = name;
+      sync(section, [section.firstChild, ...entries.map(pastNode)]);
+      return section;
+    })]);
+  }
+
+  // ---- Settings ----
+
+  const restored = vscode.getState()?.settings;
+  let settingsUI; // Built when first opened and kept: what was typed stays while the content underneath changes
+  let settingsOpen = false;
+  const behind = () => ['chat', 'tabs', 'content', 'asks'].map($);
+
+  function buildSettings() {
+    const root = $('settings');
+    const head = el('h2', '', t('Side Panel の設定', 'Side Panel settings'));
+    head.id = 'settingsTitle';
+    root.setAttribute('aria-labelledby', head.id);
+    const close = el('button', 'past-open', t('閉じる', 'Close'));
+    close.onclick = () => closeSettings();
+    head.append(close);
+    const boxes = {};
+    const check = (key, text) => {
+      const label = el('label');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.disabled = true; // Until the values arrive
+      input.dataset.key = key;
+      input.onchange = () => vscode.postMessage({ type: 'setSetting', key, value: input.checked });
+      label.append(input, el('span', '', text));
+      boxes[key] = input;
+      return label;
+    };
+    const theme = el('select');
+    theme.disabled = true;
+    for (const [value, text] of [['auto', t('VS Code に合わせる', 'Follow VS Code')], ['light', t('ライト', 'Light')], ['paper', t('生成り（目にやさしい）', 'Paper (easy on the eyes)')], ['gray', t('やわらかグレー', 'Soft gray')], ['green', t('若草', 'Soft green')], ['dark', t('ダーク', 'Dark')]]) {
+      const option = el('option', '', text);
+      option.value = value;
+      theme.append(option);
+    }
+    theme.onchange = () => vscode.postMessage({ type: 'setSetting', key: 'theme', value: theme.value });
+    const themeRow = el('label');
+    themeRow.append(el('span', '', t('色', 'Colors')), theme);
+    const icon = el('button', 'past-open', t('タブのアイコンを選ぶ…', 'Choose the tab icon…'));
+    icon.onclick = () => vscode.postMessage({ type: 'chooseTabIcon' });
+
+    const text = el('textarea');
+    text.disabled = true;
+    text.maxLength = 20000;
+    text.spellcheck = false;
+    text.setAttribute('aria-label', t('カスタムプロンプト', 'Custom prompt'));
+    text.placeholder = t('例:\n- ページの見出しは短くする\n- 図は頼んだときだけ出す', 'Example:\n- Keep page headings short\n- Draw diagrams only when I ask');
+    const save = el('button', 'primary', t('保存', 'Save'));
+    save.disabled = true;
+    const revert = el('button', 'past-open', t('元に戻す', 'Revert'));
+    revert.hidden = true;
+    const status = el('span', 'hint');
+    status.setAttribute('role', 'status');
+    const ui = { boxes, theme, text, save, revert, status, close, stored: undefined, sent: undefined };
+    ui.refresh = () => {
+      const dirty = text.value !== ui.stored;
+      save.disabled = ui.stored === undefined || !dirty;
+      revert.hidden = ui.stored === undefined || !dirty;
+    };
+    text.oninput = () => {
+      status.textContent = '';
+      ui.refresh();
+      saveViewState();
+    };
+    save.onclick = () => {
+      ui.sent = text.value;
+      vscode.postMessage({ type: 'savePrompt', text: text.value, base: ui.base });
+    };
+    revert.onclick = () => {
+      text.value = ui.stored;
+      ui.base = ui.stored;
+      status.textContent = '';
+      ui.refresh();
+      saveViewState();
+    };
+    const open = el('button', 'past-open', t('ファイルをエディターで開く', 'Open the file in the editor'));
+    open.onclick = () => vscode.postMessage({ type: 'openPrompt' });
+    const buttons = el('div', 'row');
+    buttons.append(save, revert, open, status);
+
+    root.append(head,
+      el('h3', '', t('表示', 'Display')), themeRow, icon,
+      el('h3', '', t('動作', 'Behavior')),
+      check('autoReveal', t('新しい内容が出たらペインを自動で開く', 'Open the pane by itself when something new appears')),
+      check('notify', t('見ていないときに通知する', 'Notify when you are not looking')),
+      check('followActiveChat', t('前面の Claude Code のチャットに合わせて表示する', 'Show the Claude Code chat in front')),
+      check('showSubagents', t('サブエージェントを表示する', 'Show subagents')),
+      el('h3', '', t('カスタムプロンプト', 'Custom prompt')),
+      el('p', 'hint', t('Side Panel の使い方について Claude への指示を書きます。新しい Claude Code のセッションから効きます。組み込みの指示の後ろに足されます（コメント以外の最初の行を [replace] にすると置き換え）。',
+        'Instructions to Claude about using Side Panel. They take effect from the next Claude Code session, added after the built-in ones ([replace] as the first line outside comments replaces them).')),
+      el('p', 'hint', t('ここから新しく保存したファイルには、エディターで作るときの説明コメントは付きません。', 'A file first saved here has no explanatory comments, unlike one made in the editor.')),
+      text, buttons);
+    return ui;
+  }
+
+  function takeSettings(data) {
+    const ui = settingsUI;
+    if (!ui) return;
+    for (const [key, input] of Object.entries(ui.boxes)) {
+      input.disabled = false;
+      input.checked = data.values?.[key] === true;
+    }
+    ui.theme.disabled = false;
+    ui.theme.value = data.values?.theme ?? 'auto';
+    const stored = typeof data.prompt === 'string' ? data.prompt : '';
+    // Text being edited is never replaced
+    const untouched = ui.stored === undefined ? ui.draft === undefined : ui.text.value === ui.stored;
+    if (ui.stored === undefined && ui.draft !== undefined) {
+      ui.text.value = ui.draft;
+      ui.base ??= stored;
+    } else if (untouched || data.saved === true) {
+      if (data.saved !== true || ui.text.value === ui.sent) ui.text.value = stored;
+      ui.base = stored;
+    }
+    if (ui.text.value === stored) ui.base = stored;
+    ui.stored = stored;
+    ui.draft = undefined;
+    ui.text.disabled = false;
+    if (data.saved === 'conflict' && ui.sent !== undefined) {
+      ui.base = stored; // Saving again now overwrites, on purpose
+      ui.status.textContent = t('ファイルが他で変更されたため保存していません。もう一度「保存」で上書き、「元に戻す」で読み直します', 'Not saved: the file changed elsewhere. Save again to overwrite, or Revert to load it');
+      ui.sent = undefined;
+    } else if (data.saved !== undefined && ui.sent !== undefined) {
+      ui.status.textContent = data.saved ? t('保存しました。新しいセッションから効きます', 'Saved. It takes effect from the next session') : t('保存できませんでした', 'Could not save');
+      ui.sent = undefined;
+    } else if (ui.base !== stored) ui.status.textContent = t('ファイルが他で変更されました。「元に戻す」で読み直せます', 'The file changed elsewhere. Revert loads it');
+    ui.refresh();
+  }
+
+  function openSettings(draft, base) {
+    if (!settingsUI) {
+      settingsUI = buildSettings();
+      settingsUI.draft = draft;
+      if (typeof base === 'string') settingsUI.base = base; // Before saveViewState below writes it
+    }
+    settingsOpen = true;
+    $('settings').hidden = false;
+    for (const node of behind()) node.inert = true;
+    vscode.postMessage({ type: 'getSettings' });
+    if (gotSessions) opened();
+    settingsUI.close.focus();
+    saveViewState();
+  }
+
+  function closeSettings() {
+    settingsOpen = false;
+    $('settings').hidden = true;
+    for (const node of behind()) node.inert = false;
+    if (gotSessions) render(true); // What is in front is seen now
+    saveViewState();
+    brand.focus();
+  }
+
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && settingsOpen && !e.isComposing) closeSettings();
+  });
+
+  /** For the view state: whether the screen is open, and text not yet saved */
+  function settingsState() {
+    const ui = settingsUI;
+    const draft = ui && (ui.stored === undefined ? ui.draft : ui.text.value !== ui.stored ? ui.text.value : undefined);
+    return settingsOpen || draft !== undefined ? { open: settingsOpen, draft, base: draft === undefined ? undefined : ui.base } : undefined;
+  }
+
+  // ---- Docking a tab to an edge of the pane ----
+
+  const HEAD = 24; // Height of the second area's title bar
+  const GAP = 4; // Width of the divider between the areas
+
+  function place(node, r) {
+    Object.assign(node.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+  }
+
+  /** Where the areas are, in pixels inside #content */
+  function areas() {
+    const w = $('content').clientWidth;
+    const h = $('content').clientHeight;
+    if (!sideKey) return { main: { x: 0, y: 0, w, h } };
+    const across = split.side === 'left' || split.side === 'right';
+    const total = across ? w : h;
+    const size = Math.round((total - GAP) * split.ratio);
+    const rest = Math.max(0, total - GAP - size);
+    const [side, divider, main] = {
+      left: [{ x: 0, y: 0, w: size, h }, { x: size, y: 0, w: GAP, h }, { x: size + GAP, y: 0, w: rest, h }],
+      right: [{ x: rest + GAP, y: 0, w: size, h }, { x: rest, y: 0, w: GAP, h }, { x: 0, y: 0, w: rest, h }],
+      top: [{ x: 0, y: 0, w, h: size }, { x: 0, y: size, w, h: GAP }, { x: 0, y: size + GAP, w, h: rest }],
+      bottom: [{ x: 0, y: rest + GAP, w, h: size }, { x: 0, y: rest, w, h: GAP }, { x: 0, y: 0, w, h: rest }],
+    }[split.side];
+    return {
+      main, divider,
+      head: { ...side, h: Math.min(HEAD, side.h) },
+      side: { ...side, y: side.y + HEAD, h: Math.max(0, side.h - HEAD) },
+    };
+  }
+
+  /** Put each tab's content in its area. Moving an iframe in the DOM would reload it, so frames are only placed */
+  function layout() {
+    if (!$('content').clientWidth || !$('content').clientHeight) return; // Collapsed: keep the sizes, so hidden pages keep their scroll position
+    const a = areas();
+    const where = (key) => (key === sideKey ? a.side : key === active ? a.main : undefined);
+    for (const key of ['progress', 'history']) {
+      const r = where(key);
+      $(key).hidden = !r;
+      if (r) place($(key), r);
+    }
+    for (const [key, { iframe }] of frames) {
+      const r = where(key);
+      iframe.classList.toggle('off', !r);
+      place(iframe, r ?? a.main);
+    }
+    $('sideHead').hidden = $('divider').hidden = !sideKey;
+    if (sideKey) {
+      place($('sideHead'), a.head);
+      place($('divider'), a.divider);
+      $('divider').classList.toggle('rows', split.side === 'top' || split.side === 'bottom');
+    }
+  }
+  new ResizeObserver(() => layout()).observe($('content'));
+
+  /** Where a drop at the pointer docks the tab: an edge, or the middle */
+  function dropAt(e) {
+    const r = $('content').getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    const near = { left: x, right: 1 - x, top: y, bottom: 1 - y };
+    const side = SIDES.reduce((a, b) => (near[b] < near[a] ? b : a));
+    return near[side] < 0.25 ? side : 'middle';
+  }
+
+  function showZone(where) {
+    const zone = $('zone');
+    const w = $('content').clientWidth;
+    const h = $('content').clientHeight;
+    let r;
+    if (where === 'middle') {
+      if (draggingTab !== sideKey) { zone.hidden = true; return; } // Dropped in the middle, a main tab stays where it is
+      r = areas().main;
+      zone.textContent = t('元の場所に戻す', 'Back to the main area');
+    } else {
+      if (shownTabs.length < 2) { zone.hidden = true; return; } // The main area would be left empty
+      const share = split?.ratio ?? 0.5; // The size it will open at
+      r = { left: { x: 0, y: 0, w: w * share, h }, right: { x: w * (1 - share), y: 0, w: w * share, h }, top: { x: 0, y: 0, w, h: h * share }, bottom: { x: 0, y: h * (1 - share), w, h: h * share } }[where];
+      zone.textContent = { left: t('左に分割', 'Dock left'), right: t('右に分割', 'Dock right'), top: t('上に分割', 'Dock top'), bottom: t('下に分割', 'Dock bottom') }[where];
+    }
+    place(zone, r);
+    zone.hidden = false;
+  }
+
+  function dock(key, where) {
+    if (where === 'middle') {
+      if (key !== sideKey) return;
+      split = undefined;
+      active = key;
+    } else {
+      if (shownTabs.length < 2 || !shownTabs.includes(key)) return;
+      split = { key, side: where, ratio: split?.ratio ?? 0.5 };
+    }
+    render(); // Picks another main tab if this one was in front
+    saveViewState();
+  }
+
+  /** Let a tab, or the second area's title bar, be dragged to an edge of the pane */
+  function dockable(node, key) {
+    node.addEventListener('dragstart', () => {
+      draggingTab = typeof key === 'function' ? key() : key;
+      document.body.classList.add('tab-drag');
+    });
+    node.addEventListener('dragend', endTabDrag);
+  }
+  function endTabDrag() {
+    draggingTab = undefined;
+    $('tabs').classList.remove('drop-back');
+    document.body.classList.remove('tab-drag');
+    $('zone').hidden = true;
+  }
+  // After the content's own drop handler, which still needs draggingTab
+  addEventListener('drop', () => setTimeout(endTabDrag), true);
+
+  $('content').addEventListener('dragover', (e) => {
+    if (!draggingTab) return;
+    e.preventDefault();
+    showZone(dropAt(e));
+  });
+  $('content').addEventListener('dragleave', (e) => {
+    if (!$('content').contains(e.relatedTarget)) $('zone').hidden = true;
+  });
+  $('content').addEventListener('drop', (e) => {
+    if (!draggingTab) return;
+    e.preventDefault();
+    const key = draggingTab;
+    $('zone').hidden = true;
+    dock(key, dropAt(e));
+  });
+
+  const sideHead = $('sideHead');
+  dragOut(sideHead, 'side', () => sideHead.dragged && vscode.postMessage({ type: 'openInEditor', sessionId: sideHead.dragged.sessionId, paneId: sideHead.dragged.id, beside: true }),
+    () => ((sideHead.dragged = sideHead.pane) ? outText(sideHead.pane.title, 'docked') : undefined));
+  dockable(sideHead, () => sideKey);
+  $('sideBack').textContent = t('戻す', 'Put back');
+  $('sideBack').title = t('一覧に戻す（見出しを上のバーか真ん中へドラッグしても戻せます）', 'Put back into the list (or drag this title bar to the bar above or the middle)');
+  $('sideBack').onclick = () => dock(sideKey, 'middle');
+
+  // Dropping the docked tab, or its title bar, on the tab bar puts it back
+  $('tabs').addEventListener('dragover', (e) => {
+    if (!draggingTab || draggingTab !== sideKey) return;
+    e.preventDefault();
+    $('tabs').classList.add('drop-back');
+  });
+  $('tabs').addEventListener('dragleave', (e) => { if (!$('tabs').contains(e.relatedTarget)) $('tabs').classList.remove('drop-back'); });
+  $('tabs').addEventListener('drop', (e) => {
+    $('tabs').classList.remove('drop-back');
+    if (!draggingTab || draggingTab !== sideKey) return;
+    e.preventDefault();
+    dock(sideKey, 'middle');
+  });
+
+  $('divider').addEventListener('pointerdown', (e) => {
+    const divider = $('divider');
+    const r = $('content').getBoundingClientRect();
+    divider.setPointerCapture(e.pointerId);
+    document.body.classList.add('tab-drag'); // Pages must not take the pointer while resizing
+    const move = (ev) => {
+      if (!split) return up(); // The docked tab went away meanwhile
+      const across = split.side === 'left' || split.side === 'right';
+      let share = across ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height;
+      if (split.side === 'right' || split.side === 'bottom') share = 1 - share;
+      split.ratio = Math.min(0.8, Math.max(0.2, share));
+      layout();
+    };
+    const up = () => {
+      divider.removeEventListener('pointermove', move);
+      divider.removeEventListener('pointerup', up);
+      divider.removeEventListener('pointercancel', up);
+      divider.removeEventListener('lostpointercapture', up);
+      document.body.classList.remove('tab-drag');
+      saveViewState();
+      if (locked) opened(); // The size goes back to the pane with the chat
+    };
+    divider.addEventListener('pointermove', move);
+    divider.addEventListener('pointerup', up);
+    divider.addEventListener('pointercancel', up);
+    divider.addEventListener('lostpointercapture', up);
+  });
+
+  // The bar holds Progress and the list box; the pages and History are rows of the list
+  const pick = el('button');
+  pick.id = 'pick';
+  pick.setAttribute('aria-controls', 'list');
+  pick.setAttribute('aria-haspopup', 'true');
+  pick.setAttribute('aria-expanded', 'false');
+  $('list').setAttribute('role', 'group'); // Not a listbox: the rows hold other buttons (open, menu, close)
+  $('list').setAttribute('aria-label', t('ページ', 'Pages'));
+  pick.append(el('span', 'name'), el('span', 'count'));
+  const news = el('button');
+  news.id = 'news';
+  let firstNews; // The unread page the count leads to
+  let barClose; // The close button of the page in front: { key, node }
+
+  const rowButtons = () => [...$('list').querySelectorAll('.tab > button:first-child')];
+  function closeList() {
+    if ($('list').contains(document.activeElement)) pick.focus();
+    $('list').hidden = true;
+    pick.setAttribute('aria-expanded', 'false');
+  }
+  function openList() {
+    $('list').hidden = false;
+    pick.setAttribute('aria-expanded', 'true');
+    const row = $('list').querySelector('.active') ?? $('list').firstChild;
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.firstChild.focus();
+  }
+  $('list').addEventListener('keydown', (e) => {
+    const rows = rowButtons();
+    const at = rows.indexOf(document.activeElement?.parentNode?.firstChild);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    rows[Math.min(rows.length - 1, Math.max(0, to))]?.focus();
+  });
+  pick.onclick = () => ($('list').hidden ? openList() : closeList());
+  news.onclick = () => {
+    if (!firstNews) return;
+    closeList();
+    active = firstNews;
+    render();
+    saveViewState();
+  };
+  addEventListener('pointerdown', (e) => { if (!$('list').contains(e.target) && !pick.contains(e.target)) closeList(); }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('list').hidden) { closeList(); pick.focus(); } });
+  addEventListener('blur', closeList); // A click inside a page does not reach this document
+  $('list').addEventListener('dragend', closeList);
+  // Tab out of the list: close it, so it does not cover what has the focus now (not when the focus is only lost to a re-render)
+  $('list').addEventListener('focusout', (e) => {
+    const to = e.relatedTarget;
+    if (to && !$('list').contains(to) && to !== pick) closeList();
+  });
+
+  // The list box stands for the page in front: dragging it out opens that page, dragging it to an edge docks it
+  dragOut(pick, 'pick', () => pick.dragged && vscode.postMessage({ type: 'openInEditor', sessionId: pick.dragged.sessionId, paneId: pick.dragged.id, beside: true }),
+    () => ((pick.dragged = pick.pane) ? outText(pick.pane.title, 'page') : undefined));
+  dockable(pick, () => active);
+
+  const brand = el('button', 'brand');
+  brand.textContent = '⚙';
+  brand.title = t('Side Panel の設定', 'Side Panel settings');
+  brand.setAttribute('aria-label', brand.title);
+  brand.onclick = () => openSettings();
+
+  /**
+   * Draw everything. Tells the extension what is in view when that changed (or always, with report: after new content,
+   * whose updates then count as seen), after the docked tab is settled and before the marks are drawn
+   */
+  function render(report = false) {
+    const panes = sessions.flatMap((s) => s.panes.map((p) => ({ ...p, sessionId: s.id, key: `${s.id}/${p.id}` })));
+    prune(taskNodes, sessions.flatMap((s) => s.tasks.map((x) => `${s.id}/${x.id}`)));
+    const questions = sessions.flatMap((s) => s.questions.map((q) => ({ id: q.id, shown: inView(s), tab: questionTab(s, q), card: questionCard(s, q) })));
+    const cardsOn = (key) => questions.filter((q) => q.shown && q.tab === key).map((q) => q.card);
+    prune(questionCards, questions.map((q) => q.id));
+    syncFrames(panes);
+
+    $('tabs').hidden = solo;
+    const tabs = [
+      ['progress', t('進捗', 'Progress')],
+      ...panes.filter((p) => shownSessions().some((s) => s.id === p.sessionId)).map((p) => [p.key, p.title, p]),
+      ...(hasHistory() ? [['history', t('履歴', 'History')]] : []),
+    ];
+    prune(tabNodes, tabs.map(([key]) => key));
+    shownTabs = solo ? [] : tabs.map(([key]) => key);
+    // The dock belongs to this scope's tabs (other chats keep theirs): it ends when its tab is gone (a closed page).
+    // While it is the only tab it is only not shown: Claude may close a page and show the next one
+    if (gotSessions && !solo && split && !shownTabs.includes(split.key)) split = undefined;
+    sideKey = split && shownTabs.length > 1 && shownTabs.includes(split.key) ? split.key : undefined;
+    const docked = tabs.find(([key]) => key === sideKey);
+    if (active === sideKey) { // The tab next to it takes the main area
+      const i = tabs.findIndex(([key]) => key === sideKey);
+      active = (tabs[i + 1] ?? tabs[i - 1])[0];
+    }
+    // A view of one chat's own also reports a dock moved to another edge: it goes back to the pane with the chat
+    const splitNow = locked ? JSON.stringify(split ?? null) : undefined;
+    if (report || active !== reported.tab || sideKey !== reported.also || (filterId() ?? null) !== (reported.filter ?? null) || splitNow !== reported.split) opened();
+    if (draggingTab && !shownTabs.includes(draggingTab)) endTabDrag(); // Its tab was removed, so no dragend comes
+    $('sideTitle').textContent = docked?.[1] ?? '';
+    sideHead.pane = docked?.[2];
+    const [progress, ...rows] = tabs.map((x) => tab(...x));
+    const pages = tabs.filter(([, , pane]) => pane);
+    const at = pages.findIndex(([key]) => key === active);
+    const [name, count] = pick.children;
+    pick.pane = pages[at]?.[2];
+    pick.draggable = Boolean(pick.pane);
+    pick.classList.toggle('active', active !== 'progress');
+    name.textContent = pick.pane?.title ?? (active === 'history' ? t('履歴', 'History') : pages.length ? t('ページ', 'Pages') : t('履歴', 'History'));
+    count.textContent = at >= 0 ? `${at + 1}/${pages.length}` : pages.length && active !== 'history' ? String(pages.length) : '';
+    pick.title = name.textContent;
+    const unread = pages.filter(([key]) => key !== active && key !== sideKey && hasNews(key));
+    firstNews = unread[0]?.[0];
+    news.textContent = t(`● 未読 ${unread.length}`, `● ${unread.length} new`);
+    if (barClose?.key !== pick.pane?.key || barClose?.title !== pick.pane?.title) {
+      barClose = pick.pane && { key: pick.pane.key, title: pick.pane.title, node: closeButton({ type: 'dismiss', sessionId: pick.pane.sessionId, paneId: pick.pane.id }, pick.pane.title) };
+    }
+    if (!rows.length) closeList();
+    sync($('list'), rows);
+    sync($('tabs'), [progress, ...(rows.length ? [pick] : []), ...(barClose ? [barClose.node] : []), ...(unread.length ? [news] : []), brand]);
+    droppedDragOut();
+    $('connect').hidden = registered;
+    renderActivity();
+    if (active === 'history' || sideKey === 'history') renderHistory();
+    // Questions without a page show under every tab, those of a page under that page
+    const onPage = ['questions', active, sideKey].flatMap((key) => (key ? cardsOn(key) : []));
+    sync($('asks'), onPage);
+    $('asks').hidden = onPage.length === 0;
+    layout();
+  }
+
+  window.addEventListener('message', (event) => {
+    for (const [key, { iframe }] of frames) if (event.source === iframe.contentWindow) return onPageMessage(key, event.data);
+    // Messages from the extension come from the same origin as this document. Frames inside pages and the like have a null origin
+    if (event.origin !== window.origin || window.origin === 'null') return;
+    if (event.data?.type === 'part') {
+      parts[event.data.part] = event.data.source;
+      for (const frame of frames.values()) if (neededParts(frame.html).includes(event.data.part)) load(frame);
+      return;
+    }
+    if (event.data?.type === 'requestMenu') { // The button in the single-page editor's title bar
+      const [session] = sessions;
+      if (session?.panes.length) vscode.postMessage(pageMenu({ ...session.panes[0], sessionId: session.id }));
+      return;
+    }
+    if (event.data?.type === 'activity') {
+      activity = Array.isArray(event.data.activity) ? event.data.activity : [];
+      links = event.data.links ?? links;
+      showSubagents = event.data.showSubagents ?? showSubagents;
+      renderActivity();
+      return;
+    }
+    if (event.data?.type === 'chat') {
+      if (isTyping()) waitingChat = event.data.chat;
+      else {
+        waitingChat = undefined;
+        takeChat(event.data.chat);
+        useScope();
+        render();
+        saveViewState();
+      }
+      return;
+    }
+    if (event.data?.type === 'settings') {
+      takeSettings(event.data);
+      return;
+    }
+    if (event.data?.type === 'theme') {
+      takeTheme(event.data.theme);
+      return;
+    }
+    if (event.data?.type === 'unseen') { // A tab was viewed in another view
+      takeUnseen(event.data);
+      clearSeen(active);
+      clearSeen(sideKey);
+      render();
+      return;
+    }
+    if (event.data?.type === 'rekey') { // Chats and pages that went on under new ids. Comes before the content that uses them
+      rekey(event.data.chats ?? {}, event.data.pages ?? {});
+      return;
+    }
+    if (event.data?.type === 'chatView') { // A chat given back from its own view, with the tabs it was on there
+      const view = toView(event.data.view);
+      if (!solo && !locked && typeof event.data.chat === 'string' && view && event.data.chat !== shownScope) {
+        scopes.delete(event.data.chat);
+        scopes.set(event.data.chat, view);
+        saveViewState();
+      }
+      return;
+    }
+    if (event.data?.type !== 'sessions') return;
+    const before = new Set([...frames.keys(), ...questionCards.keys()]);
+    const editorKey = event.data.editorKey;
+    sessions = event.data.sessions;
+    registered = event.data.registered !== false;
+    hooksOn = event.data.hooks ?? hooksOn;
+    links = event.data.links ?? links;
+    showSubagents = event.data.showSubagents ?? showSubagents;
+    if (Array.isArray(event.data.activity)) activity = event.data.activity;
+    if (Array.isArray(event.data.history?.entries)) past = { entries: event.data.history.entries, chats: event.data.history.chats ?? {} };
+    solo = editorKey !== undefined;
+    gotSessions = true;
+    locked = typeof event.data.lock === 'string' ? event.data.lock : undefined;
+    detached = Array.isArray(event.data.detached) ? event.data.detached : [];
+    if (picked && isDetached(picked)) picked = undefined; // Taken out: the pane follows the chat in front, also once it is given back
+    // A new view of one chat's own starts on the tabs the chat had in the pane
+    const startView = toView(event.data.startView);
+    if (locked && startView && shownScope !== locked) scopes.set(locked, startView);
+    takeTheme(event.data.theme);
+    takeUnseen(event.data);
+    // Start from the extension's saved data, but keep newer local changes that may not have reached it yet
+    const states = new Map(Object.entries(event.data.states ?? {}));
+    for (const [key, state] of pageStates) if (!(states.get(key)?.at >= state.at)) states.set(key, state);
+    pageStates = states;
+    // The chat in front. Held back while the user types here, so the field does not vanish under them
+    const typing = isTyping();
+    if (event.data.chat !== undefined) {
+      if (typing) waitingChat = event.data.chat;
+      else {
+        waitingChat = undefined;
+        takeChat(event.data.chat);
+      }
+    }
+    // Asked to show a question of a session (from a notification): show all if it is in another chat, until it is answered
+    if (peek && !sessions.some((s) => s.id === peek && s.questions.length)) peek = undefined;
+    const wantedSession = sessions.find((s) => s.id === event.data.reveal);
+    if (wantedSession && !inView(wantedSession)) peek = wantedSession.id;
+    // A chat taken out, given back, in front or peeked at changes what is shown: bring out its tabs
+    useScope();
+    // Switch to a page Claude newly showed. Do not switch for pages restored from storage or already seen
+    const added = shownSessions().filter((s) => s.connected).flatMap((s) => s.panes.map((p) => `${s.id}/${p.id}`)).filter((k) => !before.has(k) && (solo || unseen.has(k)));
+    // Questions waiting for an answer take priority over pages
+    const asked = shownSessions().flatMap((s) => s.questions.filter((q) => !before.has(q.id)).map((q) => questionTab(s, q)));
+    // Do not switch while the user is typing. A new page also waits while the pane is being used: it is counted as unread.
+    // A question with a page still switches to it (it can be answered only there); one without shows under every tab
+    const wanted = event.data.startTab ?? (typing ? undefined : asked.filter((k) => k !== 'questions').at(-1) ?? (isTouching() && !solo ? undefined : added.at(-1)));
+    const next = wanted === 'questions' ? undefined : wanted;
+    if (next && next !== active && next !== split?.key) { // A docked tab is in view already
+      active = next;
+    }
+    if (!exists(active)) active = 'progress';
+    render(true);
+    if (solo) vscode.setState({ editorKey });
+    else saveViewState();
+  });
+
+  function takeUnseen(data) {
+    unseen = new Set(Array.isArray(data.unseen) ? data.unseen : []);
+    owners = data.owners && typeof data.owners === 'object' ? { ...data.owners } : {};
+  }
+
+  /** Carry the tabs kept under old ids over to the new ones: chats (old Claude session id -> new) and pages (old key -> new) */
+  function rekey(chats, pages) {
+    const page = (key) => (typeof key === 'string' && typeof pages[key] === 'string' ? pages[key] : key);
+    stash();
+    for (const [before, now] of Object.entries(chats)) {
+      if (typeof now !== 'string' || before === now) continue;
+      renamedChats.delete(now); // Back to an id it had before (/resume): that one is current again
+      renamedChats.set(before, now);
+      while (renamedChats.size > MAX_SCOPES) renamedChats.delete(renamedChats.keys().next().value);
+      const view = scopes.get(before);
+      scopes.delete(before);
+      // The tabs being looked at win over older ones the new id had (/resume back to a chat seen before)
+      if (view && (shownScope === before || !scopes.has(now))) {
+        scopes.delete(now);
+        scopes.set(now, view);
+      }
+      if (shownScope === before) shownScope = now;
+      if (picked === before) picked = now;
+      if (locked === before) locked = now;
+      detached = detached.map((id) => (id === before ? now : id));
+      if (chat) { // Until the chat in front is sent again
+        const renamed = (c) => (c.id === before ? { ...c, id: now } : c);
+        chat = { ...renamed(chat), ...(chat.chats ? { chats: chat.chats.map(renamed) } : {}) };
+      }
+    }
+    for (const view of scopes.values()) {
+      view.active = page(view.active);
+      if (view.split) view.split = { ...view.split, key: page(view.split.key) };
+    }
+    const shown = scopes.get(shownScope);
+    if (shown) ({ active, split } = shown);
+    else { // Nothing stashed yet (a solo page, or before the first content)
+      active = page(active);
+      if (split) split = { ...split, key: page(split.key) };
+    }
+    typingIn = page(typingIn);
+    // What was entered in a page goes on with it (the extension copied its saved copy too)
+    for (const [before, now] of Object.entries(pages)) {
+      if (typeof now === 'string' && pageStates.has(before) && !pageStates.has(now)) pageStates.set(now, pageStates.get(before));
+    }
+    saveViewState();
+  }
+
+  // Take the held back chat once the user has left the pane or the field
+  const takeWaiting = () => setTimeout(() => {
+    if (waitingChat === undefined || isTyping()) return;
+    const next = waitingChat;
+    waitingChat = undefined;
+    takeChat(next);
+    useScope();
+    render();
+    saveViewState();
+  });
+  window.addEventListener('blur', takeWaiting);
+  window.addEventListener('focusout', takeWaiting);
+
+  $('connect').querySelector('p').textContent = t('まだ Claude Code に接続していません。接続すると、ユーザー設定に MCP サーバーを登録し、確認なしで使えるよう許可ルール「mcp__side-panel」を追加します。', 'Not connected to Claude Code yet. Connecting registers an MCP server in your user settings and adds the permission rule "mcp__side-panel" so it can be used without prompts.');
+  $('connect').querySelector('button').textContent = t('Claude Code に接続', 'Connect to Claude Code');
+  $('connect').querySelector('button').onclick = () => vscode.postMessage({ type: 'connect' });
+
+  if (restored?.open) openSettings(restored.draft, restored.base);
+  else if (restored?.draft !== undefined) { // Closed with text not saved: keep it for the next opening
+    settingsUI = buildSettings();
+    settingsUI.draft = restored.draft;
+    if (typeof restored.base === 'string') settingsUI.base = restored.base;
+    vscode.postMessage({ type: 'getSettings' });
+  }
+  vscode.postMessage({ type: 'ready' });
+})();
+</script>
+</body>
+</html>

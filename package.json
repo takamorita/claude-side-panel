@@ -1,0 +1,219 @@
+{
+  "name": "claude-side-panel",
+  "displayName": "Side Panel for Claude Code",
+  "description": "%description%",
+  "version": "1.0.0",
+  "icon": "media/icon.png",
+  "publisher": "local",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/takamorita/claude-side-panel.git"
+  },
+  "homepage": "https://github.com/takamorita/claude-side-panel#readme",
+  "bugs": {
+    "url": "https://github.com/takamorita/claude-side-panel/issues"
+  },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Visualization"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "side panel",
+    "mcp",
+    "agent",
+    "progress",
+    "status bar",
+    "hooks",
+    "pane",
+    "dashboard"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:claudeSidePanel.html",
+    "onWebviewPanel:claudeSidePanel.full",
+    "onWebviewPanel:claudeSidePanel.chat"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeSidePanel.connect",
+        "title": "%command.connect%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.disconnect",
+        "title": "%command.disconnect%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.show",
+        "title": "%command.show%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.history",
+        "title": "%command.history%",
+        "category": "Side Panel",
+        "icon": "$(history)"
+      },
+      {
+        "command": "claudeSidePanel.clearHistory",
+        "title": "%command.clearHistory%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.showFile",
+        "title": "%command.showFile%",
+        "category": "Side Panel",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "claudeSidePanel.pageMenu",
+        "title": "%command.pageMenu%",
+        "category": "Side Panel",
+        "icon": "$(ellipsis)"
+      },
+      {
+        "command": "claudeSidePanel.startActivity",
+        "title": "%command.startActivity%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.stopActivity",
+        "title": "%command.stopActivity%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.editInstructions",
+        "title": "%command.editInstructions%",
+        "category": "Side Panel"
+      },
+      {
+        "command": "claudeSidePanel.openBeside",
+        "title": "%command.openBeside%",
+        "category": "Side Panel",
+        "icon": "$(window)"
+      },
+      {
+        "command": "claudeSidePanel.chooseTabIcon",
+        "title": "%command.chooseTabIcon%",
+        "category": "Side Panel"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "claudeSidePanel.history",
+          "when": "activeWebviewPanelId == 'claudeSidePanel.full' || activeWebviewPanelId == 'claudeSidePanel.html'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "claudeSidePanel.pageMenu",
+          "when": "activeWebviewPanelId == 'claudeSidePanel.html'",
+          "group": "navigation@2"
+        },
+        {
+          "command": "claudeSidePanel.openBeside",
+          "when": "activeWebviewPanelId == 'claudeVSCodePanel'",
+          "group": "navigation@100"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "claudeSidePanel.showFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(html?|svg|png|jpe?g|gif|webp)$/i",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "claudeSidePanel.pageMenu",
+          "when": "activeWebviewPanelId == 'claudeSidePanel.html'"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Side Panel",
+      "properties": {
+        "claudeSidePanel.autoReveal": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoReveal%"
+        },
+        "claudeSidePanel.notify": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.notify%"
+        },
+        "claudeSidePanel.showSubagents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showSubagents%"
+        },
+        "claudeSidePanel.followActiveChat": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.followActiveChat%"
+        },
+        "claudeSidePanel.theme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "light",
+            "paper",
+            "gray",
+            "green",
+            "dark"
+          ],
+          "enumDescriptions": [
+            "%config.theme.auto%",
+            "%config.theme.light%",
+            "%config.theme.paper%",
+            "%config.theme.gray%",
+            "%config.theme.green%",
+            "%config.theme.dark%"
+          ],
+          "default": "auto",
+          "description": "%config.theme%"
+        },
+        "claudeSidePanel.tabIcon": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%config.tabIcon%",
+          "scope": "application"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run build && node --test test/*.test.mjs",
+    "package": "npm run build && vsce package --no-dependencies",
+    "vscode:uninstall": "node ./dist/uninstall.js"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/node": "^22.20.7",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "gifenc": "^1.0.3",
+    "mermaid": "^12.4.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}
