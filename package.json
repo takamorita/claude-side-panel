@@ -4,8 +4,7 @@
   "description": "%description%",
   "version": "1.0.0",
   "icon": "media/icon.png",
-  "publisher": "local",
-  "private": true,
+  "publisher": "takamorita",
   "repository": {
     "type": "git",
     "url": "https://github.com/takamorita/claude-side-panel.git"
